@@ -1,0 +1,150 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buscarPropiedades, fichaParaAsistente, leerPublicaciones, olvidarPropiedades, propiedadDe, propiedadesDeInstagram, type PublicacionInstagram } from "./instagram";
+
+// Textos con el formato de una inmobiliaria real (datos de ejemplo).
+const LOTE: PublicacionInstagram = {
+  id: "1",
+  media_type: "CAROUSEL_ALBUM",
+  permalink: "https://www.instagram.com/p/AAA/",
+  timestamp: "2026-11-30T12:00:00+0000",
+  children: { data: [{ media_type: "IMAGE", media_url: "https://cdn/1a.jpg" }, { media_type: "VIDEO", media_url: "https://cdn/1b.mp4", thumbnail_url: "https://cdn/1b.jpg" }] },
+  caption: [
+    "🏡 LOTE EN VENTA – LUJÁN",
+    "",
+    "📍 Alsina 2316 – Luján, Buenos Aires",
+    "",
+    "¡Una oportunidad para proyectar y construir tu próximo hogar! 🌳",
+    "",
+    "📐 Superficie total: 510 m²",
+    "",
+    "💰 Valor: USD 48.000",
+    "",
+    "📞 2323 623285",
+    "",
+    "📧 inmobiliaria@example.com",
+    "",
+    "Te invitamos a visitar la página",
+    "https://example.com/ (link en bio)",
+    "",
+    "#venta #lotes #lujan",
+  ].join("\n"),
+};
+
+const ALQUILER: PublicacionInstagram = {
+  id: "2",
+  media_type: "IMAGE",
+  media_url: "https://cdn/2.jpg",
+  permalink: "https://www.instagram.com/p/BBB/",
+  timestamp: "2026-11-26T12:00:00+0000",
+  caption: [
+    "🏠 DEPÓSITO + DEPARTAMENTO EN ALQUILER – BARRIO SAN BERNARDO",
+    "📍 V. Rodríguez al 200 – Luján, Buenos Aires",
+    "🔹 Características:",
+    "📦 Depósito de 8 x 7 m (56 m²)",
+    "💰 Valor del alquiler: ARS 850.000",
+    "#alquiler",
+  ].join("\n"),
+};
+
+const VENDIDA: PublicacionInstagram = {
+  id: "3",
+  media_type: "IMAGE",
+  media_url: "https://cdn/3.jpg",
+  caption: "VENDIDA ✅\n🏡 CASA EN VENTA – MERCEDES\n💰 Valor: USD 120.000",
+};
+
+const CONSEJO: PublicacionInstagram = { id: "4", media_type: "IMAGE", media_url: "https://cdn/4.jpg", caption: "💡 Tip: antes de comprar, revisá la escritura. #tips" };
+
+describe("propiedadDe", () => {
+  it("entiende un lote en venta con carrusel", () => {
+    const p = propiedadDe(LOTE);
+    expect(p).toMatchObject({
+      titulo: "LOTE EN VENTA – LUJÁN",
+      operacion: "venta",
+      tipo: "lote",
+      ubicacion: "Alsina 2316 – Luján, Buenos Aires",
+      superficie: "510 m²",
+      precio: "Valor: USD 48.000",
+      moneda: "USD",
+      valor: 48000,
+      fotos: ["https://cdn/1a.jpg", "https://cdn/1b.jpg"],
+      link: "https://www.instagram.com/p/AAA/",
+      disponible: true,
+    });
+    expect(p?.descripcion).not.toMatch(/#|2323|@|https?:|Te invitamos/);
+  });
+
+  it("entiende un alquiler en pesos y su tipo por el título", () => {
+    expect(propiedadDe(ALQUILER)).toMatchObject({ operacion: "alquiler", tipo: "depósito", precio: "Valor del alquiler: ARS 850.000", moneda: "ARS", valor: 850000, superficie: "56 m²" });
+  });
+
+  it("entiende los otros formatos de precio que usa el negocio", () => {
+    const con = (linea: string) => propiedadDe({ id: "x", caption: `SE VENDE CASA
+${linea}
+Expensas: ARS 50.000` });
+    expect(con("💰 USD $57.000👈🏻")).toMatchObject({ precio: "USD $57.000", moneda: "USD", valor: 57000 });
+    expect(con("💰 Oportunidad: USD 220.000")).toMatchObject({ precio: "Oportunidad: USD 220.000", valor: 220000 });
+    expect(con("💰 Cada lote: USD $15.000 👈🏻")).toMatchObject({ precio: "Cada lote: USD $15.000", valor: 15000 });
+    expect(con("💰 ARS $250.000 POR DÍA 👈🏻")).toMatchObject({ precio: "ARS $250.000 POR DÍA", moneda: "ARS", valor: 250000 });
+    expect(con("💰 Consultá valores y disponibilidad")).toMatchObject({ precio: null, valor: null });
+  });
+
+  it("lo marcado VENDIDA no está disponible; lo que no es una propiedad, null", () => {
+    expect(propiedadDe(VENDIDA)?.disponible).toBe(false);
+    expect(propiedadDe(CONSEJO)).toBeNull();
+    expect(propiedadDe({ id: "5" })).toBeNull();
+  });
+});
+
+describe("buscarPropiedades", () => {
+  const lista = [LOTE, ALQUILER, VENDIDA].map(propiedadDe).filter((p) => p !== null);
+
+  it("filtra por operación, tipo, zona y precio, y nunca devuelve lo vendido", () => {
+    expect(buscarPropiedades(lista, { operacion: "venta" }).map((p) => p.id)).toEqual(["1"]);
+    expect(buscarPropiedades(lista, { operacion: "alquiler" }).map((p) => p.id)).toEqual(["2"]);
+    expect(buscarPropiedades(lista, { tipo: "terreno" }).map((p) => p.id)).toEqual(["1"]);
+    expect(buscarPropiedades(lista, { zona: "lujan" }).map((p) => p.id)).toEqual(["1", "2"]);
+    expect(buscarPropiedades(lista, { zona: "Mercedes" })).toEqual([]);
+    expect(buscarPropiedades(lista, { precioMaximo: 40000, moneda: "USD", operacion: "venta" })).toEqual([]);
+    expect(buscarPropiedades(lista, { texto: "depósito san bernardo" }).map((p) => p.id)).toEqual(["2"]);
+  });
+
+  it("la ficha del asistente no lleva las URLs de las fotos", () => {
+    expect(fichaParaAsistente(lista[0])).toMatchObject({ id: "1", fotos: 2, link: "https://www.instagram.com/p/AAA/" });
+    expect(JSON.stringify(fichaParaAsistente(lista[0]))).not.toContain("cdn/");
+  });
+});
+
+describe("leerPublicaciones y la caché", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    olvidarPropiedades();
+  });
+
+  it("sigue las páginas y explica un token caducado", async () => {
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ data: [LOTE], paging: { next: "https://graph.test/pagina2" } }))
+      .mockResolvedValueOnce(Response.json({ data: [ALQUILER] }));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect((await leerPublicaciones("tok")).map((p) => p.id)).toEqual(["1", "2"]);
+    expect(String(fetchFalso.mock.calls[1][0])).toBe("https://graph.test/pagina2");
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: { code: 190, message: "expired" } }, { status: 400 })));
+    await expect(leerPublicaciones("tok")).rejects.toThrow(/caducó/);
+  });
+
+  it("sin token, null; con token, guarda 10 minutos", async () => {
+    expect(await propiedadesDeInstagram()).toBeNull();
+    vi.stubEnv("INSTAGRAM_TOKEN", "tok");
+    const fetchFalso = vi.fn().mockImplementation(async () => Response.json({ data: [LOTE, CONSEJO] }));
+    vi.stubGlobal("fetch", fetchFalso);
+    const ahora = Date.now();
+    expect((await propiedadesDeInstagram(ahora))?.map((p) => p.id)).toEqual(["1"]);
+    await propiedadesDeInstagram(ahora + 5 * 60 * 1000);
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+    await propiedadesDeInstagram(ahora + 11 * 60 * 1000);
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+});

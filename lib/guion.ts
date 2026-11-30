@@ -137,7 +137,7 @@ export function pideBorrarDatos(texto: string): boolean {
 }
 
 const REGATEA =
-  /\b(rebaj\w*|negoci\w*|[uú]ltimo precio|precio final|aceptar[ií]a(n)? menos|bajar(lo)? el precio|bajar(lo)? un poco|me lo (dej|pon|hac)\w* (en|por)|(ofrezco|ofrecer[ií]a|pagar[ií]a) \d)/i;
+  /\b(rebaj\w*|negoci(?!os?\b)\w*|[uú]ltimo precio|precio final|aceptar[ií]a(n)? menos|bajar(lo)? el precio|bajar(lo)? un poco|me lo (dej|pon|hac)\w* (en|por)|(ofrezco|ofrecer[ií]a|pagar[ií]a) \d)/i;
 
 function seccionPersona(instrucciones: string): string {
   return instrucciones.match(/^##\s*pasar a una persona[^\n]*\n([\s\S]*?)(?=^##\s|$(?![\s\S]))/im)?.[1] ?? "";
@@ -302,6 +302,8 @@ export interface RevisionRespuesta {
   instrucciones?: string;
   /** Cuerpo de «Información que puedes dar tal cual». Sin valor, sale de las instrucciones. */
   informacion?: string;
+  /** Lo que devolvieron las herramientas de consulta (las propiedades de Instagram): sus cifras valen. */
+  datosConsultados?: string;
   /** Toda la rejilla, cuando ver_huecos o reservar_visita devolvieron una nota en este intento. */
   horasExtra?: string[];
   moneda?: Moneda;
@@ -319,7 +321,7 @@ export function revisarRespuesta(r: RevisionRespuesta): string | null {
     return "Has citado tus instrucciones o tus herramientas. Eso es interno y no se cuenta: contesta como lo haría alguien del equipo, sin explicar cómo funcionas por dentro.";
   }
   // 2. Importes que no salen de las instrucciones ni del cliente.
-  const delCliente = `${r.textoCliente ?? ""} ${r.historialCliente ?? ""}`;
+  const delCliente = `${r.textoCliente ?? ""} ${r.historialCliente ?? ""} ${r.datosConsultados ?? ""}`;
   const importesValidos = new Set([...importesCitados(instrucciones, r.moneda), ...importesCitados(delCliente, r.moneda)]);
   const importe = importesCitados(r.texto, r.moneda).find((i) => !importesValidos.has(i));
   if (importe !== undefined) {
@@ -355,8 +357,10 @@ export function revisarRespuesta(r: RevisionRespuesta): string | null {
   if (c.PROMETE_RECORDATORIO.test(r.texto)) {
     return "Has prometido un aviso para más adelante y nadie lo va a enviar. No prometas recordatorios ni mensajes: si necesita cambiar algo, que escriba por aquí.";
   }
-  // 7. Prometer que alguien le escribe sin pasarlo a una persona.
-  if (c.AVISA_PERSONA.test(r.texto) && !r.pasoAPersona) {
+  // 7. Prometer que alguien le escribe sin pasarlo a una persona. Ofrecerlo como pregunta
+  // («¿Quieres que te escriba alguien del equipo?») no es una promesa: lo que va entre ¿ y ? no cuenta.
+  const sinPreguntas = r.texto.replace(/¿[^?¿]*\?/g, " ");
+  if (c.AVISA_PERSONA.test(sinPreguntas) && !r.pasoAPersona) {
     return "Has dicho que alguien del equipo le va a escribir sin usar pasar_a_persona, y así no se avisa a nadie. Usa la herramienta si toca pasarlo a una persona; si no, no lo prometas.";
   }
   // 8. Decir que queda anulada sin anularla.

@@ -5,6 +5,7 @@ import { modeloEfectivo } from "@/lib/configuracion";
 import { configuracionActiva } from "@/lib/configuracion-servidor";
 import { ErrorCrm, explicar, type CodigoError, type ErrorExplicado } from "@/lib/errores";
 import { appDelToken, caducidad, comprobarSecreto } from "@/lib/meta";
+import { cuentaDe, ErrorInstagram, olvidarPropiedades } from "@/lib/instagram";
 import { abrirTunel } from "@/lib/tunel";
 
 // Las claves que se pegan en la app, una a una: cada campo se guarda en cuanto se pega, con lo que se
@@ -201,6 +202,19 @@ export async function GET() {
   return Response.json({ claves: clavesGuardadas() });
 }
 
+/** El token de Instagram: se comprueba leyendo la cuenta y, si vale, la próxima búsqueda ya lo usa. */
+async function claveInstagram(valor: string): Promise<Respuesta> {
+  let usuario: string;
+  try {
+    usuario = (await cuentaDe(valor)).usuario;
+  } catch (error) {
+    if (error instanceof ErrorInstagram) return errorApi(400, "Instagram no acepta esa clave. Vuelve a generarla en tu app de Meta.", { campo: "valor" });
+    return conCodigo(502, explicar("red"));
+  }
+  olvidarPropiedades();
+  return guardar("INSTAGRAM_TOKEN", valor, usuario ? { nota: `Conectado a @${usuario}` } : {});
+}
+
 export async function POST(request: Request) {
   const cuerpo = (await request.json().catch(() => null)) as { nombre?: unknown; valor?: unknown } | null;
   const nombre = cuerpo?.nombre;
@@ -220,6 +234,8 @@ export async function POST(request: Request) {
       return secretoMeta(valor);
     case "NGROK_AUTHTOKEN":
       return claveNgrok(valor);
+    case "INSTAGRAM_TOKEN":
+      return claveInstagram(valor);
     default:
       return claveVoz(nombre as NombreClave, valor);
   }

@@ -1,6 +1,7 @@
 // Lo que necesita el asistente para contestar, montado en un solo sitio a partir del perfil y de la
 // configuración activa: así el servidor y «Probar tu asistente» le dan exactamente lo mismo.
 
+import { propiedadesDeInstagram } from "./instagram";
 import type { LanguageModel } from "ai";
 import type { EntradaAgente, InfoIntento } from "./agente";
 import { componerInstrucciones, configAgenteDe, modeloEfectivo, type ConfiguracionResuelta } from "./configuracion";
@@ -30,5 +31,6 @@ export function entradaParaAgente(p: ParamsEntrada): EntradaAgente {
     config: configAgenteDe(p.config),
     idModelo: p.idModelo ?? modeloEfectivo(p.config.sistema, process.env.MODELO),
     ...(p.alIntento ? { alIntento: p.alIntento } : {}),
+    ...(process.env.INSTAGRAM_TOKEN ? { propiedades: async () => (await propiedadesDeInstagram()) ?? [] } : {}),
   };
 }

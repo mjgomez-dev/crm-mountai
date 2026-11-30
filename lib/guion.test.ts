@@ -283,6 +283,16 @@ describe("pideBorrarDatos", () => {
   });
 });
 
+describe("paseObligado: «negocio» no es negociar", () => {
+  const instrucciones = "## Pasar a una persona\nSi quiere negociar el precio, usa pasar_a_persona.";
+  it.each(["¿Qué información me puedes dar del negocio?", "¿Dónde está el negocio?", "Tengo dos negocios"])("no pasa: %s", (texto) => {
+    expect(paseObligado(texto, instrucciones)).toBeNull();
+  });
+  it.each(["¿El precio es negociable?", "¿Podemos negociar?", "Abierto a negociación"])("pasa: %s", (texto) => {
+    expect(paseObligado(texto, instrucciones)).toEqual({ motivo: "Quiere negociar el precio" });
+  });
+});
+
 describe("paseObligado", () => {
   const URGENCIA: ReglaPase = {
     motivo: "Posible urgencia",
@@ -480,6 +490,12 @@ describe("revisarRespuesta", () => {
       expect(revisar(texto, { pasoAPersona: true })).toBeNull();
     }
     expect(revisar("Entendido: no te escribiremos más por aquí. Si algún día lo necesitas, escríbenos y te atendemos.")).toBeNull();
+  });
+
+  it("ofrecer que escriba alguien como pregunta no es una promesa; afirmarlo sí", () => {
+    expect(revisar("Ese dato no lo tengo. ¿Querés que te escriba alguien del equipo para confirmarlo?")).toBeNull();
+    expect(revisar("No lo sé. ¿Quieres que un compañero te escriba mañana?")).toBeNull();
+    expect(revisar("¿Te parece bien? Un compañero te escribirá mañana")).not.toBeNull();
   });
 
   it("el mensaje de importes en euros es el de siempre", () => {

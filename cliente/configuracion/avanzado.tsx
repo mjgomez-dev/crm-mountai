@@ -72,6 +72,9 @@ export function Avanzado(p: PropsBloque & { alGuardarInstrucciones: (texto: stri
         <div className="py-4">
           <CampoClave nombre="GEMINI_API_KEY" etiqueta="Notas de voz" />
         </div>
+        <div className="py-4">
+          <CampoClave nombre="INSTAGRAM_TOKEN" etiqueta="Instagram (las propiedades salen de tus publicaciones)" />
+        </div>
         <Seccion titulo="Agenda">
           <AgendaFina {...p} />
         </Seccion>

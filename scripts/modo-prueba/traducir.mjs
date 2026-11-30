@@ -161,6 +161,13 @@ export function accionDeGraph(cuerpo) {
     return { tipo: "leido", wamid: cuerpo.message_id, escribiendo: !!cuerpo.typing_indicator };
   }
   if (cuerpo.type === "template") return { tipo: "plantilla" };
+  if (cuerpo.type === "image") {
+    const to = unificar(cuerpo.to);
+    const url = cuerpo.image?.link;
+    if (!to || typeof url !== "string" || !/^https:\/\//.test(url)) return { tipo: "no-valida" };
+    const pie = typeof cuerpo.image?.caption === "string" ? cuerpo.image.caption : undefined;
+    return { tipo: "imagen", to, url, pie };
+  }
   if (cuerpo.type === "text") {
     const to = unificar(cuerpo.to);
     const texto = cuerpo.text?.body;

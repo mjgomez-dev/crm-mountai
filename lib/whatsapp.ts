@@ -101,6 +101,11 @@ export function enviarTexto(telefono: string, texto: string): Promise<string> {
   return enviarA(telefono, { type: "text", text: { preview_url: false, body: texto } });
 }
 
+/** Una foto por su dirección pública (https), con un pie opcional. Devuelve el id del mensaje. */
+export function enviarImagen(telefono: string, url: string, pie?: string): Promise<string> {
+  return enviarA(telefono, { type: "image", image: { link: url, ...(pie ? { caption: pie.slice(0, 1024) } : {}) } });
+}
+
 /**
  * Descarga un archivo que ha mandado el cliente, como una nota de voz. Son dos pasos: Meta da
  * una URL temporal para el id y esa URL también pide el token.

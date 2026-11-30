@@ -155,6 +155,12 @@ export async function crearConexionBaileys(eventos, o) {
       await sock.sendPresenceUpdate("paused", destino).catch(() => undefined);
       return enviado?.key?.id ?? `${Date.now()}`;
     },
+    async enviarImagen(telefono, url, pie) {
+      const destino = destinoDe(telefono);
+      const enviado = await sock.sendMessage(destino, { image: { url }, ...(pie ? { caption: pie } : {}) });
+      if (enviado?.key?.id) enviadosPorMi.add(enviado.key.id);
+      return enviado?.key?.id ?? `${Date.now()}`;
+    },
     async leer(id, escribiendo) {
       const m = pasados.get(id);
       if (!m) return;

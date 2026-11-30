@@ -378,7 +378,7 @@ describe("/api/claves", () => {
     const texto = JSON.stringify(datos);
     expect(texto).not.toContain("secreto");
     expect(texto).toContain("…1234");
-    expect((datos.claves as unknown[]).length).toBe(7);
+    expect((datos.claves as unknown[]).length).toBe(8);
   });
 
   it("POST rechaza un nombre fuera de la lista y una clave corta", async () => {

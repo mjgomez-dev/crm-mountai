@@ -30,6 +30,7 @@ const REINTENTO_WEBHOOK_MS = 2_000;
  * @typedef {{ fase: "conectando" | "qr" | "conectado" | "parado" | "error", qr: string | null, numero: string | null, error: string | null }} EstadoPuente
  * @typedef {{
  *   enviar(telefono: string, texto: string): Promise<string>,
+ *   enviarImagen?(telefono: string, url: string, pie?: string): Promise<string>,
  *   leer(id: string, escribiendo: boolean): Promise<void>,
  *   descargar(id: string): Promise<{ datos: Buffer, mime: string } | null>,
  *   mimeDe(id: string): string | null,
@@ -113,6 +114,11 @@ export async function arrancarNucleo(o) {
     if (!estaPermitido(accion.to, permitidos())) {
       o.log("Bloqueado un envío a un número que no está en la lista del modo prueba");
       return [403, errorGraph(NO_PERMITIDO)];
+    }
+    if (accion.tipo === "imagen") {
+      if (!conexion.enviarImagen) return [400, errorGraph("El modo prueba no sabe enviar imágenes")];
+      const idImagen = await conexion.enviarImagen(accion.to, accion.url, accion.pie);
+      return [200, { messaging_product: "whatsapp", contacts: [{ input: accion.to, wa_id: accion.to }], messages: [{ id: wamidDe(idImagen) }] }];
     }
     const id = await conexion.enviar(accion.to, accion.texto);
     return [200, { messaging_product: "whatsapp", contacts: [{ input: accion.to, wa_id: accion.to }], messages: [{ id: wamidDe(id) }] }];

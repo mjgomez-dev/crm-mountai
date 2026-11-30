@@ -278,6 +278,7 @@ export async function probarAsistente(
     mutaciones: [...mutaciones, ...delModelo],
     eventos: salida?.eventos ?? [],
     ...(salida?.persona !== undefined ? { persona: salida.persona } : {}),
+    ...(salida?.imagenes?.length ? { imagenes: salida.imagenes } : {}),
     descartes,
     ...(fallo !== undefined ? { fallo } : {}),
     uso,

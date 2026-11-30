@@ -32,6 +32,11 @@ export async function crearConexionFalsa(eventos) {
       enviados.push({ tipo: "texto", id, a: telefono, texto, en: Date.now() });
       return id;
     },
+    async enviarImagen(telefono, url, pie) {
+      const id = `FALSO${++contador}`;
+      enviados.push({ tipo: "imagen", id, a: telefono, url, pie, en: Date.now() });
+      return id;
+    },
     async leer(id, escribiendo) {
       enviados.push({ tipo: "leido", id, escribiendo, en: Date.now() });
     },

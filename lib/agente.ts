@@ -20,6 +20,7 @@ import {
   type Ficha,
 } from "./negocio";
 import { CONFIG_AGENTE_POR_DEFECTO, type ConfigAgente } from "./configuracion";
+import { buscarPropiedades, fichaParaAsistente, type Propiedad } from "./instagram";
 import type { Hueco, Lead, Mutacion, Reserva } from "./tipos";
 import { cap, formas, nombresInternos, normalizarClave, seccionesDelPrompt, type Sustantivo } from "./vocabulario";
 
@@ -52,6 +53,14 @@ export interface EntradaAgente {
   idModelo?: string;
   /** Se llama tras cada intento. Si falla, no cambia lo que contesta el asistente. */
   alIntento?: (i: InfoIntento) => void;
+  /** Las propiedades del negocio (de su Instagram). Con ellas, el asistente puede buscarlas y mandar fotos. */
+  propiedades?: () => Promise<Propiedad[]>;
+}
+
+/** Una foto que se manda por WhatsApp después del texto. */
+export interface ImagenSalida {
+  url: string;
+  pie?: string;
 }
 
 export interface SalidaAgente {
@@ -61,6 +70,8 @@ export interface SalidaAgente {
   eventos: string[];
   /** El motivo, si ha pasado la conversación a una persona: hay que avisar al comercial. */
   persona?: string;
+  /** Fotos que van después del texto, en este orden. */
+  imagenes?: ImagenSalida[];
 }
 
 /** Un nombre de perfil de WhatsApp lo elige el cliente: no puede colar instrucciones. */
@@ -122,6 +133,8 @@ function contexto(cfg: ConfigAgente, lead: Lead, ofrecidos: Hueco[], fichas: Fic
     "- Solo si el cliente pide otro día, otra hora o mañana/tarde, usa ver_huecos con eso (día en formato AAAA-MM-DD) y ofrece lo que devuelva. Nunca reserves algo que no te haya devuelto.",
     `- Si ya tiene ${cita.singular} y ${fc.lo} quiere cambiar, cuando elija ${fc.el} ${fc.adj("nuev")} usa reservar_visita: el sistema anula ${fc.el} anterior, así que nunca quedan dos. Confirma ${fc.el} ${fc.adj("nuev")} y dile que ${fc.el} anterior queda ${fc.adj("anulad")}. Si solo quiere anular${fc.lo}, usa cancelar_visita.`,
     "- Si se da alguna situación de «Pasar a una persona» de tus instrucciones, usa pasar_a_persona en ese mismo mensaje, sin preguntarle si quiere: decirlo sin la herramienta no avisa a nadie. Pedir hablar con una persona o estar molesto cuenta siempre. Ese mensaje es el último que escribes: despídete sin hacerle más preguntas.",
+    "- Una pregunta que no sabes contestar no es motivo para pasarlo: contesta lo que sí sepas, di con naturalidad que ese dato no lo tienes y pregúntale si quiere que le escriba alguien del equipo. Usa pasar_a_persona solo si te dice que sí.",
+    "- Pasa a una persona solo por lo que el cliente dice de verdad, nunca por suposiciones: pedir información, precios o condiciones no es querer negociar.",
     "- Las notas de voz te llegan transcritas, con «[nota de voz]» delante. Contesta por escrito con normalidad y, si algo no se entiende, pregunta solo eso.",
     "- Si el mensaje es claramente publicidad, una oferta comercial, una estafa o un envío masivo que no tiene nada que ver con nosotros, usa marcar_spam y contesta una sola frase educada de despedida. Ante la duda, trátalo como un cliente.",
   );
@@ -182,7 +195,22 @@ interface Intento extends SalidaAgente {
   validas: Hueco[];
   /** ver_huecos o reservar_visita devolvieron una nota: puede citar cualquier hora de la rejilla. */
   notaDevuelta: boolean;
+  /** Lo que devolvió buscar_propiedades: sus precios y superficies se pueden citar. */
+  consultado: string;
 }
+
+const MAXIMO_FOTOS_POR_MENSAJE = 5;
+
+/** Lo que se añade a las instrucciones cuando el catálogo sale de Instagram. */
+const CATALOGO_INSTAGRAM = [
+  "",
+  "## Las propiedades (salen de las publicaciones de Instagram del negocio)",
+  "- Antes de hablar de una propiedad, de qué hay disponible o de un precio, usa buscar_propiedades. Lo que devuelve es lo único que hay disponible ahora: no inventes propiedades, precios ni datos que no estén ahí.",
+  "- Si no encuentra nada, dilo con naturalidad y pregunta qué otra cosa le serviría (otra zona, otro tipo u otro precio).",
+  "- Ofrece como mucho tres opciones por mensaje, cada una en pocas palabras (qué es, dónde, el precio tal como sale y su link). Aquí sí puedes poner una opción por línea: es la única excepción a lo de un solo párrafo.",
+  "- Cuando el cliente se interese por una, usa enviar_fotos con su id y pon su link en tu mensaje. Las fotos llegan justo después de tu texto: dile que se las mandas.",
+  "- Si un dato no está en la publicación (expensas, mascotas, financiación…), di que no lo tienes y pregunta si quiere que le escriba alguien del equipo.",
+].join("\n");
 
 async function intento(entrada: EntradaAgente, recordatorio?: string): Promise<Intento> {
   const { lead, ahora, senal } = entrada;
@@ -206,6 +234,8 @@ async function intento(entrada: EntradaAgente, recordatorio?: string): Promise<I
   let spam = false;
   let notaDevuelta = false;
   let persona: string | undefined;
+  const imagenes: ImagenSalida[] = [];
+  const consultadas: Propiedad[] = [];
 
   const ofrecer = (huecos: Hueco[]): Hueco[] => {
     ofrecidos = juntarOfrecidos(huecos, ofrecidos);
@@ -216,7 +246,7 @@ async function intento(entrada: EntradaAgente, recordatorio?: string): Promise<I
 
   const agente = new ToolLoopAgent({
     model: entrada.modelo ?? anthropic(idModelo),
-    instructions: `${entrada.instrucciones}\n\n${contexto(cfg, lead, ofrecidos, fichas, ahora, recordatorio)}`,
+    instructions: `${entrada.instrucciones}\n\n${contexto(cfg, lead, ofrecidos, fichas, ahora, recordatorio)}${entrada.propiedades ? `\n${CATALOGO_INSTAGRAM}` : ""}`,
     stopWhen: isStepCount(MAXIMO_PASOS),
     // El último paso va sin herramientas: si no, la respuesta podría quedarse sin texto.
     prepareStep: ({ stepNumber }) => (stepNumber === MAXIMO_PASOS - 1 ? { toolChoice: "none" } : {}),
@@ -329,8 +359,10 @@ async function intento(entrada: EntradaAgente, recordatorio?: string): Promise<I
       }),
       pasar_a_persona: tool({
         description:
-          "Pasa la conversación a una persona del equipo y la avisa. A partir de ahí el asistente ya no contesta a este cliente.",
-        inputSchema: z.object({ motivo: z.string().describe(`En pocas palabras, para ${cfg.vocabulario.equipo}: «Quiere negociar el precio»`) }),
+          "Pasa la conversación a una persona del equipo y la avisa. A partir de ahí el asistente ya no contesta a este cliente. Solo cuando el cliente lo pide, está molesto o tiene un problema que no puedes resolver.",
+        inputSchema: z.object({
+          motivo: z.string().describe(`En pocas palabras y con lo que ha pasado de verdad en esta conversación, para ${cfg.vocabulario.equipo}`),
+        }),
         execute: async ({ motivo }) => {
           persona = motivo;
           mutaciones.push({ t: "estado", leadId: lead.id, estado: "persona", ts: ahora.getTime(), motivo });
@@ -338,6 +370,7 @@ async function intento(entrada: EntradaAgente, recordatorio?: string): Promise<I
           return { ok: true };
         },
       }),
+      ...(entrada.propiedades ? herramientasCatalogo(entrada.propiedades, consultadas, imagenes) : {}),
       marcar_spam: tool({
         description:
           "Marca el número como spam: publicidad, ofertas comerciales, estafas o envíos masivos. A partir de ahí el asistente ya no le contesta.",
@@ -364,13 +397,65 @@ async function intento(entrada: EntradaAgente, recordatorio?: string): Promise<I
   if (!texto) throw conUso(new Error("el modelo no ha devuelto texto"), uso);
 
   const validas = lead.visita ? [...ofrecidos, lead.visita] : ofrecidos;
+  const consultado = consultadas.map((p) => `${p.titulo} ${p.precio ?? ""} ${p.superficie ?? ""} ${p.descripcion}`).join("\n");
   // Si lo marca como spam y además lo pasa a una persona, gana el spam: no se avisa a nadie por publicidad.
   if (spam && persona !== undefined) {
     const sinPase = mutaciones.filter((m) => !(m.t === "estado" && m.estado === "persona"));
     const sinAviso = eventos.filter((e) => !e.startsWith("⚠ PASADO A PERSONA"));
-    return { texto, mutaciones: sinPase, eventos: sinAviso, uso, reservo, cancelo, pasoAPersona: true, spam, validas, notaDevuelta };
+    return { texto, mutaciones: sinPase, eventos: sinAviso, uso, reservo, cancelo, pasoAPersona: true, spam, validas, notaDevuelta, consultado, imagenes: [] };
   }
-  return { texto, mutaciones, eventos, persona, uso, reservo, cancelo, pasoAPersona: persona !== undefined, spam, validas, notaDevuelta };
+  return { texto, mutaciones, eventos, persona, uso, reservo, cancelo, pasoAPersona: persona !== undefined, spam, validas, notaDevuelta, consultado, imagenes };
+}
+
+/** buscar_propiedades y enviar_fotos: solo cuando el negocio tiene su Instagram conectado. */
+function herramientasCatalogo(leer: () => Promise<Propiedad[]>, consultadas: Propiedad[], imagenes: ImagenSalida[]) {
+  const recordar = (lista: Propiedad[]) => {
+    for (const p of lista) if (!consultadas.some((c) => c.id === p.id)) consultadas.push(p);
+  };
+  return {
+    buscar_propiedades: tool({
+      description:
+        "Busca entre las propiedades publicadas ahora en el Instagram del negocio. Devuelve hasta 5 que coinciden, las más parecidas primero. Sin parámetros, las más recientes.",
+      inputSchema: z.object({
+        operacion: z.enum(["venta", "alquiler", "alquiler temporal"]).optional().describe("Si busca comprar (venta) o alquilar"),
+        tipo: z.string().optional().describe("Casa, departamento, lote, local, dúplex, depósito, galpón, casa quinta…"),
+        zona: z.string().optional().describe("Ciudad, barrio o calle, por ejemplo Luján"),
+        precioMaximo: z.number().optional().describe("Lo máximo que quiere pagar, en números"),
+        moneda: z.enum(["USD", "ARS"]).optional().describe("La moneda de precioMaximo"),
+        texto: z.string().optional().describe("Otras palabras de lo que busca: «pileta», «cochera», «3 dormitorios»…"),
+      }),
+      execute: async (filtro) => {
+        let lista: Propiedad[];
+        try {
+          lista = await leer();
+        } catch {
+          return { ok: false, motivo: "Ahora no se pueden consultar las propiedades. Dile que en un momento le confirmas o pregúntale si quiere que le escriba alguien del equipo." };
+        }
+        const encontradas = buscarPropiedades(lista, filtro);
+        recordar(encontradas);
+        return encontradas.length > 0
+          ? { ok: true, propiedades: encontradas.map(fichaParaAsistente) }
+          : { ok: true, propiedades: [], nota: "No hay ninguna disponible con eso." };
+      },
+    }),
+    enviar_fotos: tool({
+      description: "Manda por WhatsApp las fotos de una propiedad que devolvió buscar_propiedades, justo después de tu mensaje.",
+      inputSchema: z.object({
+        id: z.string().describe("El id de la propiedad, tal como lo devolvió buscar_propiedades"),
+        cantidad: z.number().int().min(1).max(MAXIMO_FOTOS_POR_MENSAJE).optional().describe("Cuántas fotos (3 si no se dice)"),
+      }),
+      execute: async ({ id, cantidad }) => {
+        const propiedad = consultadas.find((p) => p.id === id);
+        if (!propiedad) return { ok: false, motivo: "Ese id no salió de buscar_propiedades. Búscala antes." };
+        if (propiedad.fotos.length === 0) return { ok: false, motivo: "Esa publicación no tiene fotos. Pásale el link." };
+        const libres = MAXIMO_FOTOS_POR_MENSAJE - imagenes.length;
+        if (libres <= 0) return { ok: false, motivo: `Ya van ${MAXIMO_FOTOS_POR_MENSAJE} fotos en este mensaje: no mandes más.` };
+        const fotos = propiedad.fotos.slice(0, Math.min(cantidad ?? 3, libres));
+        fotos.forEach((url, i) => imagenes.push(i === 0 ? { url, pie: propiedad.titulo } : { url }));
+        return { ok: true, enviadas: fotos.length, nota: "Las fotos salen después de tu texto: dile que se las mandas y pon el link de la publicación." };
+      },
+    }),
+  };
 }
 
 /** Un error de después de llamar al modelo lleva lo que ha gastado esa llamada. */
@@ -445,6 +530,7 @@ export async function ejecutarAgente(entrada: EntradaAgente): Promise<SalidaAgen
           historialCliente: textoDelCliente(entrada.lead),
           instrucciones: entrada.instrucciones,
           informacion,
+          datosConsultados: salida.consultado,
           horasExtra: salida.notaDevuelta ? todasLasHoras(cfg.calendario) : [],
           moneda: cfg.moneda,
           vocabulario: cfg.vocabulario,
@@ -453,7 +539,15 @@ export async function ejecutarAgente(entrada: EntradaAgente): Promise<SalidaAgen
           ? `${obligado.motivo}: según tus instrucciones toca pasarlo a una persona. Usa pasar_a_persona ahora, sin preguntarle, y despídete con algo como «${frasePase}».`
           : null);
       avisarIntento(entrada, { uso: salida.uso, descartada: problema ?? null });
-      if (!problema) return { texto: salida.texto, mutaciones: salida.mutaciones, eventos: salida.eventos, persona: salida.persona };
+      if (!problema) {
+        return {
+          texto: salida.texto,
+          mutaciones: salida.mutaciones,
+          eventos: salida.eventos,
+          persona: salida.persona,
+          ...(salida.imagenes && salida.imagenes.length > 0 ? { imagenes: salida.imagenes } : {}),
+        };
+      }
       recordatorio = problema;
       ultimoError = new Error(`respuesta descartada: ${problema}`);
     } catch (error) {

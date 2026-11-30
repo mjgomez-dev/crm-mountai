@@ -127,6 +127,13 @@ describe("traducción de una llamada a Graph al envío por WhatsApp", () => {
       to: "34600111222",
       texto: "Hola, soy el asistente",
     });
+    expect(accionDeGraph({ messaging_product: "whatsapp", to: "34600111222", type: "image", image: { link: "https://cdn.test/1.jpg", caption: "Lote" } })).toEqual({
+      tipo: "imagen",
+      to: "34600111222",
+      url: "https://cdn.test/1.jpg",
+      pie: "Lote",
+    });
+    expect(accionDeGraph({ messaging_product: "whatsapp", to: "34600111222", type: "image", image: { link: "http://inseguro/1.jpg" } })).toEqual({ tipo: "no-valida" });
     expect(accionDeGraph({ messaging_product: "whatsapp", status: "read", message_id: "wamid.prueba.A", typing_indicator: { type: "text" } })).toEqual({
       tipo: "leido",
       wamid: "wamid.prueba.A",

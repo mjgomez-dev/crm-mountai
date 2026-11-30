@@ -537,3 +537,56 @@ describe("configuración del negocio", () => {
     expect(aceptado.descartada).toBeNull();
   });
 });
+
+describe("propiedades de Instagram", () => {
+  const LOTE = {
+    id: "ig1",
+    titulo: "LOTE EN VENTA – LUJÁN",
+    operacion: "venta" as const,
+    tipo: "lote",
+    ubicacion: "Alsina 2316 – Luján",
+    superficie: "510 m²",
+    precio: "USD 48.000",
+    moneda: "USD" as const,
+    valor: 48000,
+    descripcion: "Lote de 510 m² en Luján. Valor: USD 48.000",
+    fotos: ["https://cdn.test/1.jpg", "https://cdn.test/2.jpg", "https://cdn.test/3.jpg", "https://cdn.test/4.jpg"],
+    link: "https://www.instagram.com/p/AAA/",
+    publicada: "2026-11-30T12:00:00+0000",
+    disponible: true,
+  };
+  const conInstagram = (l: Lead, m: MockLanguageModelV4) => ({ ...entrada(l, m), propiedades: async () => [LOTE] });
+
+  it("sin Instagram conectado no hay herramientas de propiedades", async () => {
+    const m = modelo(texto("Hola"));
+    await ejecutarAgente(entrada(lead(), m));
+    const nombres = (m.doGenerateCalls[0].tools ?? []).map((h) => h.name);
+    expect(nombres).not.toContain("buscar_propiedades");
+    expect(nombres).not.toContain("enviar_fotos");
+  });
+
+  it("busca, cita el precio de la publicación y manda 3 fotos con el título como pie", async () => {
+    const m = modelo(
+      herramienta("buscar_propiedades", { tipo: "lote", zona: "Luján" }),
+      herramienta("enviar_fotos", { id: "ig1" }),
+      texto("Tengo un lote de 510 m² en Luján a USD 48.000. Te mando fotos: https://www.instagram.com/p/AAA/"),
+    );
+    const salida = await ejecutarAgente(conInstagram(lead({ mensajes: [{ id: "1", de: "cliente", texto: "¿Tenés lotes en Luján?", ts: 1 }] }), m));
+    expect(salida.texto).toContain("USD 48.000");
+    expect(salida.imagenes).toEqual([{ url: "https://cdn.test/1.jpg", pie: "LOTE EN VENTA – LUJÁN" }, { url: "https://cdn.test/2.jpg" }, { url: "https://cdn.test/3.jpg" }]);
+    expect((m.doGenerateCalls[0].prompt[0] as { content: string }).content).toContain("## Las propiedades (salen de las publicaciones de Instagram del negocio)");
+  });
+
+  it("no manda fotos de algo que no salió de la búsqueda", async () => {
+    const m = modelo(herramienta("enviar_fotos", { id: "inventada" }), texto("¿Qué zona te interesa?"));
+    const salida = await ejecutarAgente(conInstagram(lead(), m));
+    expect(salida.imagenes).toBeUndefined();
+  });
+
+  it("si Instagram falla, el asistente sigue y no manda nada", async () => {
+    const m = modelo(herramienta("buscar_propiedades", {}), texto("En un momento te confirmo qué hay disponible."));
+    const salida = await ejecutarAgente({ ...entrada(lead(), m), propiedades: async () => Promise.reject(new Error("caído")) });
+    expect(salida.texto).toContain("En un momento");
+    expect(salida.imagenes).toBeUndefined();
+  });
+});

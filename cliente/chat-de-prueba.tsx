@@ -132,6 +132,8 @@ export function ChatDePrueba(p: { origen?: "formulario" | "whatsapp"; alContesta
     if (r.texto !== null && !anadidos.some((m) => m.de === "agente" && m.texto === r.texto)) {
       siguiente.mensajes.push({ de: "agente", texto: r.texto, ts: Date.now() });
     }
+    // Las fotos de Instagram, como quedarían en la conversación de verdad.
+    for (const imagen of r.imagenes ?? []) siguiente.mensajes.push({ de: "agente", texto: imagen.pie ? `📷 Foto: ${imagen.pie}` : "📷 Foto", ts: Date.now() });
     const acciones: Accion[] = accionesDe(r, cfg.vocabulario);
     for (const nota of r.notas) if (!acciones.some((a) => a.texto === nota)) acciones.push({ texto: nota, tono: "normal" });
     setPrueba(siguiente);

@@ -1,4 +1,4 @@
-import { ejecutarAgente, type SalidaAgente } from "./agente";
+import { ejecutarAgente, type ImagenSalida, type SalidaAgente } from "./agente";
 import { aplicaReglaSpam, levantaSilencio, porQueNoContesta } from "./asistente";
 import { avisarComercial } from "./aviso";
 import { guardarMutaciones, leerLead, leerReservas, mensajesDeClientesDesde } from "./bd";
@@ -15,7 +15,7 @@ import { detectarSpam } from "./spam";
 import type { Entrante, Lead, Lote, Mensaje, Mutacion } from "./tipos";
 import { transcribir } from "./transcripcion";
 import { nombreDePila } from "./vocabulario";
-import { ErrorWhatsApp, enviarTexto, marcarLeido } from "./whatsapp";
+import { ErrorWhatsApp, enviarImagen, enviarTexto, marcarLeido } from "./whatsapp";
 
 const HORA_MS = 60 * 60_000;
 const MOTIVO_BORRAR_DATOS = "Pide que borres sus datos";
@@ -60,6 +60,24 @@ function falloDeClaude(error: unknown): ErrorExplicado {
 /** La presentación («Soy el asistente virtual de…») en la primera respuesta libre, frases fijas incluidas. */
 function presentar(texto: string, lead: Lead, config: ConfiguracionResuelta, negocio: string): string {
   return necesitaPresentacion(lead.mensajes) ? conPresentacion(texto, config.agente.frases.presentacion.replace("{negocio}", negocio)) : texto;
+}
+
+/**
+ * Las fotos que pidió el asistente, una detrás de otra y después del texto. Si una falla, se apunta
+ * en el registro y se sigue: el texto ya salió y lleva el link. Devuelve lo que queda en la conversación.
+ */
+async function enviarFotos(telefono: string, imagenes: ImagenSalida[], nombre: string): Promise<{ wamid: string; texto: string }[]> {
+  const enviadas: { wamid: string; texto: string }[] = [];
+  for (const imagen of imagenes) {
+    try {
+      const wamid = await enviarImagen(telefono, imagen.url, imagen.pie);
+      enviadas.push({ wamid, texto: imagen.pie ? `📷 Foto: ${imagen.pie}` : "📷 Foto" });
+    } catch (error) {
+      logError(`al mandar una foto a ${nombre}`, error);
+    }
+  }
+  if (enviadas.length > 0) log(`${enviadas.length === 1 ? "1 foto enviada" : `${enviadas.length} fotos enviadas`} a ${nombre}`);
+  return enviadas;
 }
 
 /** El aviso al comercial nunca hace esperar a la respuesta ni la rompe. */
@@ -298,10 +316,12 @@ export async function procesarLote(lote: Lote, ejecucion: Ejecucion): Promise<vo
         logError(`al contestar a ${lead.nombre}`, error);
         return;
       }
+      const fotos = await enviarFotos(lote.telefono, salida?.imagenes ?? [], lead.nombre);
       const ts = Date.now();
       await guardarMutaciones([
         ...(salida?.mutaciones ?? []),
         { t: "mensaje", leadId, mensaje: { id: wamid || `${lote.loteId}-r`, de: "agente", texto, ts, ...(wamid ? { entrega: "enviado" as const } : {}) } },
+        ...fotos.map((f, i) => ({ t: "mensaje" as const, leadId, mensaje: { id: f.wamid || `${lote.loteId}-f${i}`, de: "agente" as const, texto: f.texto, ts: ts + i + 1, ...(f.wamid ? { entrega: "enviado" as const } : {}) } })),
         ...(fallo ? [{ t: "actividad", leadId, id: `fallo-${leadId}-${ts}`, texto: `No se ha podido contestar: ${fallo.titulo}`, ts } satisfies Mutacion] : []),
         ...(fallo ? [] : respuestaPrimera(ts)),
       ]);

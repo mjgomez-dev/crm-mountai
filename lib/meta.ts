@@ -63,7 +63,7 @@ function estado(): EstadoMeta {
 
 // ---- Utilidades ----
 
-const SECRETOS = ["ANTHROPIC_API_KEY", "WHATSAPP_TOKEN", "META_APP_SECRET", "NGROK_AUTHTOKEN", "WEBHOOK_VERIFY_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"] as const;
+const SECRETOS = ["ANTHROPIC_API_KEY", "WHATSAPP_TOKEN", "META_APP_SECRET", "NGROK_AUTHTOKEN", "WEBHOOK_VERIFY_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "INSTAGRAM_TOKEN"] as const;
 
 /** Tapa con «•••» toda clave (de process.env o de la petición en curso) y lo deja en 160 caracteres. */
 function limpiar(texto: string, extra: (string | undefined)[] = []): string {

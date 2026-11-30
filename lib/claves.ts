@@ -21,6 +21,7 @@ export const CLAVES_DESDE_EL_PANEL: readonly NombreClave[] = [
   "GEMINI_API_KEY",
   "GROQ_API_KEY",
   "OPENAI_API_KEY",
+  "INSTAGRAM_TOKEN",
 ] as const;
 
 /** Todos los nombres que se pueden escribir en el archivo de claves. Nada de puertos, URL ni BD_LOCAL (I22). */
@@ -260,7 +261,7 @@ export async function borrarClave(nombre: NombreClave): Promise<void> {
 
 // ---- Claude ----
 
-const SECRETOS_TEXTO = ["ANTHROPIC_API_KEY", "WHATSAPP_TOKEN", "META_APP_SECRET", "NGROK_AUTHTOKEN", "WEBHOOK_VERIFY_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"] as const;
+const SECRETOS_TEXTO = ["ANTHROPIC_API_KEY", "WHATSAPP_TOKEN", "META_APP_SECRET", "NGROK_AUTHTOKEN", "WEBHOOK_VERIFY_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "INSTAGRAM_TOKEN"] as const;
 
 /** Tapa con «•••» toda clave (de process.env o de la petición) que aparezca en un texto y lo deja en 160. */
 function limpiar(texto: string, extra: (string | undefined)[] = []): string {
