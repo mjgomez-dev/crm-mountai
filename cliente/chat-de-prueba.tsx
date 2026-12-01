@@ -1,5 +1,6 @@
 "use client";
 
+import { partesDeRespuesta } from "@/lib/partes";
 import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type JSX } from "react";
 import type { PeticionPrueba, ResultadoPrueba } from "@/lib/api-tipos";
@@ -130,7 +131,8 @@ export function ChatDePrueba(p: { origen?: "formulario" | "whatsapp"; alContesta
     const siguiente = aplicarPrueba(conCliente, r.mutaciones);
     const anadidos = siguiente.mensajes.slice(conCliente.mensajes.length);
     if (r.texto !== null && !anadidos.some((m) => m.de === "agente" && m.texto === r.texto)) {
-      siguiente.mensajes.push({ de: "agente", texto: r.texto, ts: Date.now() });
+      // Como llegaría por WhatsApp: una burbuja por parte (separadas por una línea en blanco).
+      for (const parte of partesDeRespuesta(r.texto)) siguiente.mensajes.push({ de: "agente", texto: parte, ts: Date.now() });
     }
     // Las fotos de Instagram, como quedarían en la conversación de verdad.
     for (const imagen of r.imagenes ?? []) siguiente.mensajes.push({ de: "agente", texto: imagen.pie ? `📷 Foto: ${imagen.pie}` : "📷 Foto", ts: Date.now() });

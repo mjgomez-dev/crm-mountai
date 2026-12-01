@@ -97,8 +97,9 @@ export function enviarPlantilla(telefono: string, nombre: string, negocio: strin
   });
 }
 
-export function enviarTexto(telefono: string, texto: string): Promise<string> {
-  return enviarA(telefono, { type: "text", text: { preview_url: false, body: texto } });
+/** Con `vistaPrevia`, WhatsApp enseña la tarjeta del primer enlace (la foto y el título de la página). */
+export function enviarTexto(telefono: string, texto: string, vistaPrevia = false): Promise<string> {
+  return enviarA(telefono, { type: "text", text: { preview_url: vistaPrevia, body: texto } });
 }
 
 /** Una foto por su dirección pública (https), con un pie opcional. Devuelve el id del mensaje. */

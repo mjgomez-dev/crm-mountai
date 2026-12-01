@@ -15,6 +15,7 @@ import { detectarSpam } from "./spam";
 import type { Entrante, Lead, Lote, Mensaje, Mutacion } from "./tipos";
 import { transcribir } from "./transcripcion";
 import { nombreDePila } from "./vocabulario";
+import { llevaEnlace, partesDeRespuesta } from "./partes";
 import { ErrorWhatsApp, enviarImagen, enviarTexto, marcarLeido } from "./whatsapp";
 
 const HORA_MS = 60 * 60_000;
@@ -60,6 +61,27 @@ function falloDeClaude(error: unknown): ErrorExplicado {
 /** La presentación («Soy el asistente virtual de…») en la primera respuesta libre, frases fijas incluidas. */
 function presentar(texto: string, lead: Lead, config: ConfiguracionResuelta, negocio: string): string {
   return necesitaPresentacion(lead.mensajes) ? conPresentacion(texto, config.agente.frases.presentacion.replace("{negocio}", negocio)) : texto;
+}
+
+/** Pausa entre las partes de una respuesta: se leen como mensajes seguidos de una persona. */
+const PAUSA_ENTRE_PARTES_MS = 1_200;
+
+/**
+ * Las partes de la respuesta después de la primera, una a una. Si una falla, se apunta y se para: lo
+ * que ya salió se queda y el resto no llega desordenado. Devuelve lo que salió.
+ */
+async function enviarSiguientes(telefono: string, partes: string[], nombre: string): Promise<{ wamid: string; texto: string }[]> {
+  const enviadas: { wamid: string; texto: string }[] = [];
+  for (const parte of partes) {
+    await new Promise((r) => setTimeout(r, PAUSA_ENTRE_PARTES_MS));
+    try {
+      enviadas.push({ wamid: await enviarTexto(telefono, parte, llevaEnlace(parte)), texto: parte });
+    } catch (error) {
+      logError(`al mandar una parte de la respuesta a ${nombre}`, error);
+      break;
+    }
+  }
+  return enviadas;
 }
 
 /**
@@ -305,9 +327,10 @@ export async function procesarLote(lote: Lote, ejecucion: Ejecucion): Promise<vo
 
       // Punto sin retorno: a partir de aquí, lo que entre será un lote nuevo.
       buzon.empezarEnvio(ejecucion, lote);
+      const partes = partesDeRespuesta(texto);
       let wamid: string;
       try {
-        wamid = await enviarTexto(lote.telefono, texto);
+        wamid = await enviarTexto(lote.telefono, partes[0], llevaEnlace(partes[0]));
       } catch (error) {
         const e = error instanceof ErrorWhatsApp ? error.explicado : explicar("desconocido");
         const ts = Date.now();
@@ -316,12 +339,14 @@ export async function procesarLote(lote: Lote, ejecucion: Ejecucion): Promise<vo
         logError(`al contestar a ${lead.nombre}`, error);
         return;
       }
+      const siguientes = await enviarSiguientes(lote.telefono, partes.slice(1), lead.nombre);
       const fotos = await enviarFotos(lote.telefono, salida?.imagenes ?? [], lead.nombre);
       const ts = Date.now();
       await guardarMutaciones([
         ...(salida?.mutaciones ?? []),
-        { t: "mensaje", leadId, mensaje: { id: wamid || `${lote.loteId}-r`, de: "agente", texto, ts, ...(wamid ? { entrega: "enviado" as const } : {}) } },
-        ...fotos.map((f, i) => ({ t: "mensaje" as const, leadId, mensaje: { id: f.wamid || `${lote.loteId}-f${i}`, de: "agente" as const, texto: f.texto, ts: ts + i + 1, ...(f.wamid ? { entrega: "enviado" as const } : {}) } })),
+        { t: "mensaje", leadId, mensaje: { id: wamid || `${lote.loteId}-r`, de: "agente", texto: partes[0], ts, ...(wamid ? { entrega: "enviado" as const } : {}) } },
+        ...siguientes.map((p, i) => ({ t: "mensaje" as const, leadId, mensaje: { id: p.wamid || `${lote.loteId}-r${i + 1}`, de: "agente" as const, texto: p.texto, ts: ts + i + 1, ...(p.wamid ? { entrega: "enviado" as const } : {}) } })),
+        ...fotos.map((f, i) => ({ t: "mensaje" as const, leadId, mensaje: { id: f.wamid || `${lote.loteId}-f${i}`, de: "agente" as const, texto: f.texto, ts: ts + siguientes.length + i + 1, ...(f.wamid ? { entrega: "enviado" as const } : {}) } })),
         ...(fallo ? [{ t: "actividad", leadId, id: `fallo-${leadId}-${ts}`, texto: `No se ha podido contestar: ${fallo.titulo}`, ts } satisfies Mutacion] : []),
         ...(fallo ? [] : respuestaPrimera(ts)),
       ]);
