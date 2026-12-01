@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { MarcaNegocio } from "@/app/marca";
 import { FondoMarca, fotoValida, MenuSecciones, Secciones } from "@/app/secciones";
@@ -23,6 +24,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function Inicio() {
   await connection();
+  // Un servidor que es solo el CRM de un negocio (su web está en otro sitio): la dirección abre el panel,
+  // que sin sesión lleva a /entrar. Lo pone a mano en .env quien administra ese servidor.
+  if (process.env.CRM_INICIO_PANEL === "1") redirect("/panel");
   const c = await configuracionParaPintar();
   const { hero, formulario } = c.portada;
   const { zona: etiquetaZona, ...textos } = formulario;
