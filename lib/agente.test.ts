@@ -574,7 +574,7 @@ describe("propiedades de Instagram", () => {
     const salida = await ejecutarAgente(conInstagram(lead({ mensajes: [{ id: "1", de: "cliente", texto: "¿Tenés lotes en Luján?", ts: 1 }] }), m));
     expect(salida.texto).toContain("USD 48.000");
     expect(salida.imagenes).toEqual([{ url: "https://cdn.test/1.jpg", pie: "LOTE EN VENTA – LUJÁN" }, { url: "https://cdn.test/2.jpg" }, { url: "https://cdn.test/3.jpg" }]);
-    expect((m.doGenerateCalls[0].prompt[0] as { content: string }).content).toContain("## Las propiedades (salen de las publicaciones de Instagram del negocio)");
+    expect((m.doGenerateCalls[0].prompt[0] as { content: string }).content).toContain("## Las propiedades (salen de las publicaciones del negocio)");
   });
 
   it("no manda fotos de algo que no salió de la búsqueda", async () => {

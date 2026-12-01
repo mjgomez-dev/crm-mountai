@@ -148,3 +148,53 @@ describe("leerPublicaciones y la caché", () => {
     expect(fetchFalso).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("la web del negocio (WooCommerce)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    olvidarPropiedades();
+  });
+
+  const PRODUCTO = {
+    id: 5072,
+    name: "CASA EN VENTA &#8211; LUJ&Aacute;N",
+    description: "<p>📍 Gral. Las Heras 2124 &#8211; Luján, Buenos Aires</p><p>📐 Superficie: 462 m²<br />💰 Valor: USD 85.000</p>",
+    permalink: "https://web.test/Propiedades/casa/",
+    images: [{ src: "https://web.test/1.jpg" }, { src: "https://web.test/2.jpg" }],
+    is_in_stock: true,
+  };
+
+  it("salta los avisos de PHP, lee el producto como una publicación y sigue las páginas", async () => {
+    vi.stubEnv("CATALOGO_WEB_URL", "https://web.test/");
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(`<br /><b>Warning</b>: algo [mal]\n${JSON.stringify([PRODUCTO])}`, { headers: { "x-wp-totalpages": "2" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ ...PRODUCTO, id: 1, name: "LOTE EN VENTA", is_in_stock: false }]), { headers: { "x-wp-totalpages": "2" } }));
+    vi.stubGlobal("fetch", fetchFalso);
+    const lista = await propiedadesDeInstagram();
+    expect(String(fetchFalso.mock.calls[0][0])).toBe("https://web.test/wp-json/wc/store/v1/products?per_page=100&page=1");
+    expect(lista?.[0]).toMatchObject({
+      id: "web-5072",
+      titulo: "CASA EN VENTA – LUJÁN",
+      operacion: "venta",
+      tipo: "casa",
+      ubicacion: "Gral. Las Heras 2124 – Luján, Buenos Aires",
+      superficie: "462 m²",
+      valor: 85000,
+      fotos: ["https://web.test/1.jpg", "https://web.test/2.jpg"],
+      link: "https://web.test/Propiedades/casa/",
+      disponible: true,
+    });
+    expect(lista?.[1]?.disponible).toBe(false);
+  });
+
+  it("con Instagram conectado, gana Instagram", async () => {
+    vi.stubEnv("CATALOGO_WEB_URL", "https://web.test/");
+    vi.stubEnv("INSTAGRAM_TOKEN", "tok");
+    const fetchFalso = vi.fn().mockImplementation(async () => Response.json({ data: [LOTE] }));
+    vi.stubGlobal("fetch", fetchFalso);
+    expect((await propiedadesDeInstagram())?.map((p) => p.id)).toEqual(["1"]);
+    expect(String(fetchFalso.mock.calls[0][0])).toContain("/me/media");
+  });
+});

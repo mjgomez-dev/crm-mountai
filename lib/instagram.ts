@@ -272,16 +272,100 @@ export async function cuentaDe(token: string): Promise<{ id: string; usuario: st
   return { id: datos.id, usuario: datos.username ?? "" };
 }
 
-const global_ = globalThis as unknown as { __instagram?: { token: string; hasta: number; lista: Propiedad[] } };
+// ---- La web del negocio (WooCommerce) ----
+// Mientras el negocio no conecta su Instagram, las mismas propiedades pueden salir de su web si es una
+// tienda WooCommerce: su lista pública de productos (/wp-json/wc/store/v1/products) trae el título,
+// la descripción, las fotos y el enlace. La descripción se lee igual que un texto de Instagram.
 
-/** Las propiedades del Instagram conectado, guardadas 10 minutos. Sin token, null. */
+const PAGINAS_WEB = 3;
+
+interface ProductoWeb {
+  id: number;
+  name?: string;
+  description?: string;
+  short_description?: string;
+  permalink?: string;
+  images?: { src?: string }[];
+  is_purchasable?: boolean;
+  is_in_stock?: boolean;
+}
+
+const ENTIDADES: Record<string, string> = {
+  amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", ndash: "–", mdash: "—", hellip: "…", laquo: "«", raquo: "»", deg: "°", sup2: "²",
+  aacute: "á", eacute: "é", iacute: "í", oacute: "ó", uacute: "ú", ntilde: "ñ", uuml: "ü",
+  Aacute: "Á", Eacute: "É", Iacute: "Í", Oacute: "Ó", Uacute: "Ú", Ntilde: "Ñ", Uuml: "Ü",
+};
+
+function textoDeHtml(html: string): string {
+  return html
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|li|div|h\d)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&([a-z0-9]+);/gi, (todo: string, n: string) => ENTIDADES[n] ?? ENTIDADES[n.toLowerCase()] ?? todo);
+}
+
+/** Un producto de la web como si fuera una publicación: el título, en la primera línea. */
+export function publicacionDeProducto(p: ProductoWeb): PublicacionInstagram {
+  const titulo = textoDeHtml(p.name ?? "").trim();
+  const cuerpo = textoDeHtml(p.description || p.short_description || "");
+  const fotos = (p.images ?? []).map((i) => i.src).filter((s): s is string => typeof s === "string" && s.startsWith("https://"));
+  return {
+    id: `web-${p.id}`,
+    caption: `${titulo}\n${p.is_in_stock === false ? "VENDIDO\n" : ""}${cuerpo}`,
+    media_type: "CAROUSEL_ALBUM",
+    permalink: p.permalink,
+    children: { data: fotos.map((url) => ({ media_type: "IMAGE", media_url: url })) },
+  };
+}
+
+/** La lista pública de la web. Algunas webs escriben avisos de PHP antes del JSON: se saltan. */
+export async function leerCatalogoWeb(web: string): Promise<PublicacionInstagram[]> {
+  const raiz = web.replace(/\/+$/, "");
+  const publicaciones: PublicacionInstagram[] = [];
+  for (let pagina = 1; pagina <= PAGINAS_WEB; pagina++) {
+    const respuesta = await fetch(`${raiz}/wp-json/wc/store/v1/products?per_page=100&page=${pagina}`, { signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS) });
+    if (!respuesta.ok) {
+      if (pagina > 1) break;
+      throw new ErrorInstagram(`La web respondió ${respuesta.status}`);
+    }
+    const texto = await respuesta.text();
+    const inicio = texto.search(/\[\s*(\{|\])/);
+    let productos: ProductoWeb[];
+    try {
+      productos = JSON.parse(inicio >= 0 ? texto.slice(inicio) : texto) as ProductoWeb[];
+    } catch {
+      throw new ErrorInstagram("La web no devolvió su lista de propiedades");
+    }
+    if (!Array.isArray(productos) || productos.length === 0) break;
+    publicaciones.push(...productos.map(publicacionDeProducto));
+    const total = Number(respuesta.headers.get("x-wp-totalpages") ?? "1");
+    if (pagina >= total) break;
+  }
+  return publicaciones;
+}
+
+const global_ = globalThis as unknown as { __instagram?: { fuente: string; hasta: number; lista: Propiedad[] } };
+
+/** De dónde salen hoy las propiedades: Instagram si está conectado; si no, la web (CATALOGO_WEB_URL). */
+export function fuenteDePropiedades(): { tipo: "instagram"; token: string } | { tipo: "web"; url: string } | null {
+  if (process.env.INSTAGRAM_TOKEN) return { tipo: "instagram", token: process.env.INSTAGRAM_TOKEN };
+  const web = process.env.CATALOGO_WEB_URL;
+  if (web && /^https:\/\//.test(web)) return { tipo: "web", url: web };
+  return null;
+}
+
+/** Las propiedades del negocio, guardadas 10 minutos. Sin Instagram ni web, null. */
 export async function propiedadesDeInstagram(ahora = Date.now()): Promise<Propiedad[] | null> {
-  const token = process.env.INSTAGRAM_TOKEN;
-  if (!token) return null;
+  const fuente = fuenteDePropiedades();
+  if (!fuente) return null;
+  const clave = fuente.tipo === "instagram" ? `ig:${fuente.token}` : `web:${fuente.url}`;
   const guardadas = global_.__instagram;
-  if (guardadas && guardadas.token === token && guardadas.hasta > ahora) return guardadas.lista;
-  const lista = (await leerPublicaciones(token)).map(propiedadDe).filter((p): p is Propiedad => p !== null);
-  global_.__instagram = { token, hasta: ahora + VIGENCIA_MS, lista };
+  if (guardadas && guardadas.fuente === clave && guardadas.hasta > ahora) return guardadas.lista;
+  const publicaciones = fuente.tipo === "instagram" ? await leerPublicaciones(fuente.token) : await leerCatalogoWeb(fuente.url);
+  const lista = publicaciones.map(propiedadDe).filter((p): p is Propiedad => p !== null);
+  global_.__instagram = { fuente: clave, hasta: ahora + VIGENCIA_MS, lista };
   return lista;
 }
 

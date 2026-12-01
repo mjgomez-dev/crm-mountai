@@ -204,7 +204,7 @@ const MAXIMO_FOTOS_POR_MENSAJE = 5;
 /** Lo que se añade a las instrucciones cuando el catálogo sale de Instagram. */
 const CATALOGO_INSTAGRAM = [
   "",
-  "## Las propiedades (salen de las publicaciones de Instagram del negocio)",
+  "## Las propiedades (salen de las publicaciones del negocio)",
   "- Antes de hablar de una propiedad, de qué hay disponible o de un precio, usa buscar_propiedades. Lo que devuelve es lo único que hay disponible ahora: no inventes propiedades, precios ni datos que no estén ahí.",
   "- Si no encuentra nada, dilo con naturalidad y pregunta qué otra cosa le serviría (otra zona, otro tipo u otro precio).",
   "- Ofrece como mucho tres opciones por mensaje, cada una en pocas palabras (qué es, dónde, el precio tal como sale y su link). Aquí sí puedes poner una opción por línea: es la única excepción a lo de un solo párrafo.",
@@ -407,7 +407,7 @@ async function intento(entrada: EntradaAgente, recordatorio?: string): Promise<I
   return { texto, mutaciones, eventos, persona, uso, reservo, cancelo, pasoAPersona: persona !== undefined, spam, validas, notaDevuelta, consultado, imagenes };
 }
 
-/** buscar_propiedades y enviar_fotos: solo cuando el negocio tiene su Instagram conectado. */
+/** buscar_propiedades y enviar_fotos: solo cuando el negocio tiene su Instagram (o su web) conectado. */
 function herramientasCatalogo(leer: () => Promise<Propiedad[]>, consultadas: Propiedad[], imagenes: ImagenSalida[]) {
   const recordar = (lista: Propiedad[]) => {
     for (const p of lista) if (!consultadas.some((c) => c.id === p.id)) consultadas.push(p);
@@ -415,7 +415,7 @@ function herramientasCatalogo(leer: () => Promise<Propiedad[]>, consultadas: Pro
   return {
     buscar_propiedades: tool({
       description:
-        "Busca entre las propiedades publicadas ahora en el Instagram del negocio. Devuelve hasta 5 que coinciden, las más parecidas primero. Sin parámetros, las más recientes.",
+        "Busca entre las propiedades que el negocio tiene publicadas ahora. Devuelve hasta 5 que coinciden, las más parecidas primero. Sin parámetros, las más recientes.",
       inputSchema: z.object({
         operacion: z.enum(["venta", "alquiler", "alquiler temporal"]).optional().describe("Si busca comprar (venta) o alquilar"),
         tipo: z.string().optional().describe("Casa, departamento, lote, local, dúplex, depósito, galpón, casa quinta…"),
