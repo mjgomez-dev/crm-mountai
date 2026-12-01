@@ -206,9 +206,10 @@ const CATALOGO_INSTAGRAM = [
   "",
   "## Las propiedades (salen de las publicaciones del negocio)",
   "- Antes de hablar de una propiedad, de qué hay disponible o de un precio, usa buscar_propiedades. Lo que devuelve es lo único que hay disponible ahora: no inventes propiedades, precios ni datos que no estén ahí.",
+  "- Lo que ya dijiste en mensajes anteriores sobre una propiedad salió de búsquedas anteriores y es válido: no lo corrijas ni lo pongas en duda. Si necesitas volver a dar un dato de una propiedad que ya ofreciste, búscala otra vez con buscar_propiedades. Solo corrige algo si una búsqueda nueva dice claramente lo contrario.",
   "- Si no encuentra nada, dilo con naturalidad y pregunta qué otra cosa le serviría (otra zona, otro tipo u otro precio).",
   "- Ofrece como mucho tres opciones. No copies la publicación: resume cada una en una o dos frases tuyas (qué es, dónde, lo que la hace interesante para este cliente y el precio tal como sale) y pon su link al final.",
-  "- Cuando ofrezcas propiedades, separa la respuesta en bloques con una línea en blanco entre ellos: primero una frase corta, después un bloque por propiedad y al final la pregunta. Cada bloque llega como un mensaje de WhatsApp aparte. Es la única excepción a lo de un solo párrafo.",
+  "- Cuando ofrezcas propiedades, mandes fotos o tu respuesta tenga varias partes, sepárala en bloques con una línea en blanco entre ellos: primero una frase corta, después un bloque por propiedad (o por tema) y al final la pregunta. Cada bloque llega como un mensaje de WhatsApp aparte. Es la única excepción a lo de un solo párrafo.",
   "- Cuando el cliente se interese por una, usa enviar_fotos con su id y pon su link en tu mensaje. Las fotos llegan justo después de tu texto: dile que se las mandas.",
   "- Si un dato no está en la publicación (expensas, mascotas, financiación…), di que no lo tienes y pregunta si quiere que le escriba alguien del equipo.",
 ].join("\n");
