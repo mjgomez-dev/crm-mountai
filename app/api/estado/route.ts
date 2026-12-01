@@ -4,7 +4,7 @@ import { firmaDePortada } from "@/lib/configuracion";
 import { configuracionParaPintar, leerBdConConfiguracion } from "@/lib/configuracion-servidor";
 import { logAviso, logError } from "@/lib/log";
 import { numeroDelNegocio } from "@/lib/meta";
-import { modoWhatsApp } from "@/lib/modo-prueba";
+import { modoWhatsApp, qrPermitido } from "@/lib/modo-prueba";
 import { cifrasDeLaWeb } from "@/lib/numero-web";
 import { leerPerfil } from "@/lib/perfil";
 import { estadoPuesta } from "@/lib/sistema";
@@ -75,6 +75,7 @@ export async function GET(request: Request) {
     pruebas: Boolean(process.env.BD_LOCAL),
     modo: modoServidor() ? "servidor" : "local",
     modoWhatsApp: prueba ? "prueba" : "oficial",
+    qrPermitido: qrPermitido(),
     puesta: await puesta(),
     numero: n ? { texto: n.texto, enlace: `https://wa.me/${n.texto.replace(/\D/g, "")}?text=Hola` } : null,
     configuracion: {

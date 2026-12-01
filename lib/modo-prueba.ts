@@ -99,9 +99,18 @@ export function leerModoPrueba(): ConfigModoPrueba | null {
   return valor;
 }
 
-/** Por dónde sale WhatsApp. En modo servidor, siempre por Meta. */
+/**
+ * Si se puede usar el modo prueba: siempre en local; en modo servidor, solo con
+ * PERMITIR_QR_EN_SERVIDOR=1 en .env (lo pone a mano quien administra ese servidor y asume que un
+ * número conectado por QR, no por la vía oficial, puede acabar bloqueado por WhatsApp).
+ */
+export function qrPermitido(): boolean {
+  return !modoServidor() || process.env.PERMITIR_QR_EN_SERVIDOR === "1";
+}
+
+/** Por dónde sale WhatsApp. En modo servidor, por Meta salvo que el QR esté permitido. */
 export function modoWhatsApp(): "oficial" | "prueba" {
-  if (modoServidor()) return "oficial";
+  if (!qrPermitido()) return "oficial";
   return leerModoPrueba() ? "prueba" : "oficial";
 }
 
@@ -118,7 +127,7 @@ function escribir(c: ConfigModoPrueba): ConfigModoPrueba {
 
 /** Elige el modo prueba (el dueño ha marcado «Entiendo que es solo para probar»). Conserva la lista que hubiera. */
 export function activarModoPrueba(ahora = Date.now()): ConfigModoPrueba {
-  if (modoServidor()) throw new Error("El modo prueba solo funciona en este ordenador");
+  if (!qrPermitido()) throw new Error("El modo prueba solo funciona en este ordenador");
   const antes = leerModoPrueba();
   return escribir({ version: 1, modo: "prueba", secreto: antes?.secreto ?? randomBytes(32).toString("base64url"), permitidos: antes?.permitidos ?? [], aceptadoEn: ahora });
 }

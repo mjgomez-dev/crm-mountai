@@ -622,7 +622,7 @@ describe("/api/estado", () => {
 
   it("bd es la primera clave, pruebas, modo y puesta solo con booleanos", async () => {
     const e = await estado();
-    expect(Object.keys(e)).toEqual(["bd", "perfil", "pruebas", "modo", "modoWhatsApp", "puesta", "numero", "configuracion"]);
+    expect(Object.keys(e)).toEqual(["bd", "perfil", "pruebas", "modo", "modoWhatsApp", "qrPermitido", "puesta", "numero", "configuracion"]);
     expect(e.bd).toEqual({ ok: true, leads: 0 });
     expect(e.perfil).toEqual({ id: "estudio-de-reformas", nombre: "Estudio de reformas" });
     expect(e.pruebas).toBe(true);

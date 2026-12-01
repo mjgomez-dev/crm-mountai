@@ -117,6 +117,20 @@ describe("/api/modo-prueba", () => {
     expect((await POST(reenviado)).status).toBe(404);
     expect(existsSync(archivoModoPrueba())).toBe(false);
   });
+
+  it("en modo servidor con PERMITIR_QR_EN_SERVIDOR=1: solo desde su dominio", async () => {
+    vi.stubEnv("CRM_DOMINIO", "crm.prueba.test");
+    vi.stubEnv("PERMITIR_QR_EN_SERVIDOR", "1");
+    expect((await POST(peticion({ accion: "activar", acepto: true }, "otro.test"))).status).toBe(404);
+    expect((await POST(peticion({ accion: "activar", acepto: true }))).status).toBe(404);
+    expect(existsSync(archivoModoPrueba())).toBe(false);
+    const r = await POST(peticion({ accion: "activar", acepto: true }, "crm.prueba.test"));
+    expect(r.status).toBe(200);
+    expect(modoWhatsApp()).toBe("prueba");
+    vi.stubEnv("PERMITIR_QR_EN_SERVIDOR", "");
+    expect(modoWhatsApp()).toBe("oficial");
+    expect((await GET(peticion(undefined, "crm.prueba.test"))).status).toBe(404);
+  });
 });
 
 describe("el webhook en modo prueba", () => {

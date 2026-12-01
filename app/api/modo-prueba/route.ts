@@ -3,7 +3,7 @@ import { cambioDeSistema } from "@/lib/cambio-sistema";
 import { telefonoComercial } from "@/lib/configuracion";
 import { configuracionParaPintar } from "@/lib/configuracion-servidor";
 import { log, logError } from "@/lib/log";
-import { activarModoPrueba, borrarModoPrueba, guardarPermitidos, leerModoPrueba } from "@/lib/modo-prueba";
+import { activarModoPrueba, borrarModoPrueba, guardarPermitidos, leerModoPrueba, qrPermitido } from "@/lib/modo-prueba";
 import { consultarPuente, desvincularPuente, estadoInstalacion, prepararModoPrueba } from "@/lib/modo-prueba-puente";
 import { enmascararVinculado, estaPermitido, revisarPermitidos, type EstadoModoPrueba } from "@/lib/modo-prueba-reglas";
 import { modoServidor } from "@/lib/tunel";
@@ -26,7 +26,12 @@ function errorApi(status: number, error: string, extra: Omit<ErrorApi, "ok" | "e
 
 /** null si se puede usar; si no, la respuesta que lo niega. */
 function negar(request: Request): Response | null {
-  if (modoServidor()) return errorApi(404, SOLO_LOCAL);
+  if (modoServidor()) {
+    if (!qrPermitido()) return errorApi(404, SOLO_LOCAL);
+    const dominio = (process.env.CRM_DOMINIO ?? "").trim().toLowerCase();
+    const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(",")[0].trim().replace(/:\d+$/, "").toLowerCase();
+    return dominio && host === dominio ? null : errorApi(404, SOLO_LOCAL);
+  }
   const host = (request.headers.get("host") ?? "").split(",")[0].trim().replace(/:\d+$/, "").toLowerCase();
   const reenviado = request.headers.get("x-forwarded-host");
   if (!LOCALES.has(host) || (reenviado && !LOCALES.has(reenviado.split(",")[0].trim().replace(/:\d+$/, "").toLowerCase()))) return errorApi(404, SOLO_LOCAL);

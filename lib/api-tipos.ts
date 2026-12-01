@@ -30,7 +30,8 @@ export interface EstadoApp {                     // GET /api/estado — "bd" sta
   perfil: { id: string; nombre: string } | null;
   pruebas: boolean;                              // Boolean(process.env.BD_LOCAL): the E2E guard
   modo: "local" | "servidor";                    // "servidor" iff CRM_DOMINIO
-  modoWhatsApp: "oficial" | "prueba";            // "prueba": WhatsApp por QR (lib/modo-prueba.ts), solo en local
+  modoWhatsApp: "oficial" | "prueba";            // "prueba": WhatsApp por QR (lib/modo-prueba.ts)
+  qrPermitido?: boolean;                         // en local siempre; en servidor, con PERMITIR_QR_EN_SERVIDOR=1
   puesta: Puesta;                                // only booleans, computed from reality (lib/sistema.ts)
   numero: { texto: string; enlace: string } | null;   // «+34 600 000 000», «https://wa.me/34600000000?text=Hola»
   configuracion: { sector: SectorId; base: SectorPreset; negocio: { nombre: string }; plantilla: Plantilla; web: Web; guardada: boolean; ejemplosDe: string | null; firma: string };

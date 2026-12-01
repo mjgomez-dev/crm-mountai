@@ -364,7 +364,7 @@ export function PuestaEnMarcha(): JSX.Element | null {
         {pantalla === "bienvenida" && (
           <Bienvenida
             empezar={() => cambiar({ pantalla: pendientes[0] ?? "negocio" })}
-            probar={estado.modo === "local" && !enPrueba(estado) ? () => cambiar({ pantalla: "aviso-prueba" }) : null}
+            probar={(estado.modo === "local" || estado.qrPermitido === true) && !enPrueba(estado) ? () => cambiar({ pantalla: "aviso-prueba" }) : null}
             prueba={enPrueba(estado)}
             aplazar={aplazar}
           />
