@@ -169,8 +169,9 @@ describe("la web del negocio (WooCommerce)", () => {
     vi.stubEnv("CATALOGO_WEB_URL", "https://web.test/");
     const fetchFalso = vi
       .fn()
-      .mockResolvedValueOnce(new Response(`<br /><b>Warning</b>: algo [mal]\n${JSON.stringify([PRODUCTO])}`, { headers: { "x-wp-totalpages": "2" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify([{ ...PRODUCTO, id: 1, name: "LOTE EN VENTA", is_in_stock: false }]), { headers: { "x-wp-totalpages": "2" } }));
+      // Una página llena (100) sigue en la siguiente, aunque no venga X-WP-TotalPages; una incompleta es la última.
+      .mockResolvedValueOnce(new Response(`<br /><b>Warning</b>: algo [mal]\n${JSON.stringify([PRODUCTO, ...Array.from({ length: 99 }, (_, i) => ({ ...PRODUCTO, id: 9000 + i }))])}`))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ ...PRODUCTO, id: 1, name: "LOTE EN VENTA", is_in_stock: false }])));
     vi.stubGlobal("fetch", fetchFalso);
     const lista = await propiedadesDeInstagram();
     expect(String(fetchFalso.mock.calls[0][0])).toBe("https://web.test/wp-json/wc/store/v1/products?per_page=100&page=1");
@@ -186,7 +187,15 @@ describe("la web del negocio (WooCommerce)", () => {
       link: "https://web.test/Propiedades/casa/",
       disponible: true,
     });
-    expect(lista?.[1]?.disponible).toBe(false);
+    expect(lista?.at(-1)?.disponible).toBe(false);
+    expect(fetchFalso).toHaveBeenCalledTimes(2);
+  });
+
+  it("con CATALOGO_ENLACES_URL, el enlace es el de la ficha en la web nueva", async () => {
+    vi.stubEnv("CATALOGO_WEB_URL", "https://web.test/");
+    vi.stubEnv("CATALOGO_ENLACES_URL", "https://nueva.test/");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify([{ ...PRODUCTO, slug: "casa-en-venta-lujan" }]))));
+    expect((await propiedadesDeInstagram())?.[0]?.link).toBe("https://nueva.test/propiedad/casa-en-venta-lujan");
   });
 
   it("con Instagram conectado, gana Instagram", async () => {

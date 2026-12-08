@@ -2,3 +2,6 @@
 __DOMINIO__ {
 	reverse_proxy 127.0.0.1:3000
 }
+
+# Otros sitios de este servidor (por ejemplo, la web del negocio), uno por archivo: no se tocan al actualizar.
+import /etc/caddy/sitios/*.caddy

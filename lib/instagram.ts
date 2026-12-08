@@ -285,6 +285,7 @@ interface ProductoWeb {
   description?: string;
   short_description?: string;
   permalink?: string;
+  slug?: string;
   images?: { src?: string }[];
   is_purchasable?: boolean;
   is_in_stock?: boolean;
@@ -307,6 +308,16 @@ function textoDeHtml(html: string): string {
 }
 
 /** Un producto de la web como si fuera una publicación: el título, en la primera línea. */
+/**
+ * El enlace que manda el asistente. Con CATALOGO_ENLACES_URL (la web nueva del negocio, que lee este mismo
+ * WordPress), el de su ficha ahí; si no, el del WordPress.
+ */
+function enlaceDeProducto(p: ProductoWeb): string | undefined {
+  const base = process.env.CATALOGO_ENLACES_URL?.trim().replace(/\/+$/, "");
+  if (base && base.startsWith("https://") && p.slug && /^[a-z0-9-]+$/i.test(p.slug)) return `${base}/propiedad/${p.slug}`;
+  return p.permalink;
+}
+
 export function publicacionDeProducto(p: ProductoWeb): PublicacionInstagram {
   const titulo = textoDeHtml(p.name ?? "").trim();
   const cuerpo = textoDeHtml(p.description || p.short_description || "");
@@ -315,7 +326,7 @@ export function publicacionDeProducto(p: ProductoWeb): PublicacionInstagram {
     id: `web-${p.id}`,
     caption: `${titulo}\n${p.is_in_stock === false ? "VENDIDO\n" : ""}${cuerpo}`,
     media_type: "CAROUSEL_ALBUM",
-    permalink: p.permalink,
+    permalink: enlaceDeProducto(p),
     children: { data: fotos.map((url) => ({ media_type: "IMAGE", media_url: url })) },
   };
 }
@@ -340,8 +351,9 @@ export async function leerCatalogoWeb(web: string): Promise<PublicacionInstagram
     }
     if (!Array.isArray(productos) || productos.length === 0) break;
     publicaciones.push(...productos.map(publicacionDeProducto));
-    const total = Number(respuesta.headers.get("x-wp-totalpages") ?? "1");
-    if (pagina >= total) break;
+    // Una página incompleta es la última. X-WP-TotalPages no sirve: hay WordPress que no lo mandan a
+    // todos los clientes (al de este servidor, no), y se perdían las propiedades de la página 2.
+    if (productos.length < 100) break;
   }
   return publicaciones;
 }
