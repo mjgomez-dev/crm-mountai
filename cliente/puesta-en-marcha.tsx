@@ -193,6 +193,9 @@ const TITULO_QR = "Escanea el QR";
 
 const enPrueba = (estado: EstadoApp | null): boolean => estado?.modoWhatsApp === "prueba";
 
+/** Un servidor con PERMITIR_QR_EN_SERVIDOR=1: quien lo administra eligió el QR, y Meta no se ofrece al empezar. */
+const soloQr = (estado: EstadoApp | null): boolean => estado?.modo === "servidor" && estado.qrPermitido === true;
+
 function Marcas(p: { estado: EstadoApp; hechos: PasoPuesta[]; actual: PasoPuesta }): JSX.Element {
   return (
     <ol className="flex items-center" aria-label="Pasos">
@@ -363,7 +366,9 @@ export function PuestaEnMarcha(): JSX.Element | null {
       <div key={pantalla} className={`mx-auto flex min-h-full w-full flex-col px-6 py-14 max-sm:px-4 max-sm:py-12 ${ancho}`}>
         {pantalla === "bienvenida" && (
           <Bienvenida
-            empezar={() => cambiar({ pantalla: pendientes[0] ?? "negocio" })}
+            // En un servidor con el QR permitido, ese es el camino: «Empezar» lleva al aviso del QR, sin Meta.
+            empezar={() => cambiar({ pantalla: soloQr(estado) && !enPrueba(estado) ? "aviso-prueba" : (pendientes[0] ?? "negocio") })}
+            soloQr={soloQr(estado)}
             probar={(estado.modo === "local" || estado.qrPermitido === true) && !enPrueba(estado) ? () => cambiar({ pantalla: "aviso-prueba" }) : null}
             prueba={enPrueba(estado)}
             aplazar={aplazar}
@@ -379,7 +384,14 @@ export function PuestaEnMarcha(): JSX.Element | null {
         {pantalla === "negocio" && <PasoNegocio estado={estado} hechos={t.hechos} aplazar={aplazar} />}
         {pantalla === "claude" && <PasoClaude estado={estado} hechos={t.hechos} aplazar={aplazar} />}
         {pantalla === "whatsapp" &&
-          (enPrueba(estado) ? <PasoQr estado={estado} hechos={t.hechos} aplazar={aplazar} /> : <PasoWhatsApp estado={estado} hechos={t.hechos} aplazar={aplazar} />)}
+          (enPrueba(estado) ? (
+            <PasoQr estado={estado} hechos={t.hechos} aplazar={aplazar} />
+          ) : soloQr(estado) ? (
+            // Sin el QR activado todavía (se saltó la bienvenida): su aviso, y al aceptarlo este paso pasa a ser el QR.
+            <AvisoPrueba seguir={() => cambiar({ pantalla: "whatsapp" })} volver={() => cambiar({ pantalla: "claude" })} aplazar={aplazar} />
+          ) : (
+            <PasoWhatsApp estado={estado} hechos={t.hechos} aplazar={aplazar} />
+          ))}
         {pantalla === "primer" && <PasoPrimer estado={estado} hechos={t.hechos} aplazar={aplazar} />}
         {pantalla === "final" && (
           <Final bienvenida={t.bienvenida} conFormulario={estado?.configuracion.web?.entrada === "formulario"} prueba={enPrueba(estado)} />
@@ -391,22 +403,22 @@ export function PuestaEnMarcha(): JSX.Element | null {
 
 // ─── Bienvenida ──────────────────────────────────────────────────────────────────────────────────
 
-function Bienvenida(p: { empezar: () => void; probar: (() => void) | null; prueba: boolean; aplazar: () => void }): JSX.Element {
+function Bienvenida(p: { empezar: () => void; soloQr: boolean; probar: (() => void) | null; prueba: boolean; aplazar: () => void }): JSX.Element {
   return (
     <div className="flex flex-col items-start">
       <Titulo>Vamos a dejar tu CRM listo</Titulo>
       <p className="mt-4 max-w-[480px] text-[16px] leading-6 text-secundario text-pretty">
-        {p.prueba
-          ? "4 pasos, en modo prueba: tu WhatsApp se conecta con un QR, no por la vía oficial."
+        {p.prueba || p.soloQr
+          ? "4 pasos: tu negocio, tu asistente (Claude y las notas de voz), tu WhatsApp con un QR y un mensaje de prueba."
           : "4 pasos. Lo que más tarda es Meta: si te atascas, lo dejas y sigues luego."}
       </p>
       <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2">
         <button type="button" onClick={p.empezar} className={`${ESTILOS_TOQUE.boton} h-11 px-6 text-[15px]`}>
           Empezar
         </button>
-        {!p.prueba && <span className="text-[13px] leading-[18px] text-secundario">Con WhatsApp oficial, lo recomendado</span>}
+        {!p.prueba && !p.soloQr && <span className="text-[13px] leading-[18px] text-secundario">Con WhatsApp oficial, lo recomendado</span>}
       </div>
-      {p.probar && (
+      {p.probar && !p.soloQr && (
         <div className="mt-8 flex max-w-[480px] flex-col items-start gap-2 border-t border-linea pt-6">
           <button type="button" onClick={p.probar} className={`${ESTILOS_TOQUE.botonSecundario} h-10 px-4 text-[14px]`}>
             Modo prueba
@@ -756,6 +768,13 @@ function PasoClaude(p: { estado: EstadoApp; hechos: PasoPuesta[]; aplazar: () =>
               setAceptada(true);
               marcarHecho("claude");
             }}
+          />
+        </Tarjeta>
+        <Tarjeta>
+          <CampoClave
+            nombre="GROQ_API_KEY"
+            etiqueta="Notas de voz (opcional)"
+            ayuda="Para que el asistente entienda los audios. Es gratis: sácala en console.groq.com → API Keys (empieza por gsk_)."
           />
         </Tarjeta>
         {lista && (
