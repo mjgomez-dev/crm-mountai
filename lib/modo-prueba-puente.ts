@@ -34,6 +34,11 @@ const TIEMPO_DESVINCULAR_MS = 15_000;
 const ESPERA_SALIDA_MS = 2_000;
 const REINTENTO_ARRANQUE_MS = 2_500;
 const ARRANQUE_CORTO_MS = 5_000;
+/** Si se cae solo, se vuelve a arrancar: 5 s, 10 s, 20 s… hasta un minuto entre intentos. */
+const REARRANQUE_MIN_MS = 5_000;
+const REARRANQUE_MAX_MS = 60_000;
+/** Si aguantó este rato, la siguiente caída vuelve a empezar por la espera más corta. */
+const ESTABLE_MS = 5 * 60_000;
 const INSTALACION_FALSA_MS = 1_500;
 
 const SIN_INTERNET = "Sin conexión a internet: la primera vez hace falta para preparar el modo prueba. Vuelve a intentarlo.";
@@ -46,6 +51,10 @@ interface Interno {
   instalacion: { fase: EstadoModoPrueba["instalacion"]["fase"]; desde: number | null; error: string | null; promesa: Promise<void> | null };
   instaladoFalso: boolean;
   alSalir: boolean;
+  /** Lo ha parado alguien (Parar, Desvincular, pasar a la vía oficial): no se vuelve a arrancar solo. */
+  detenido: boolean;
+  /** Las veces seguidas que se ha caído: cada vez se espera un poco más para volver a arrancarlo. */
+  caidas: number;
 }
 
 function interno(): Interno {
@@ -55,6 +64,8 @@ function interno(): Interno {
     ultimo: { ...PARADO },
     instalacion: { fase: "sin-instalar", desde: null, error: null, promesa: null },
     instaladoFalso: false,
+    detenido: false,
+    caidas: 0,
     alSalir: false,
   };
   return g.__puentePrueba;
@@ -216,6 +227,7 @@ function esperarSalida(hijo: ChildProcess, ms: number): Promise<boolean> {
 export async function arrancarPuente(reintento = false): Promise<void> {
   const i = interno();
   if (modoWhatsApp() !== "prueba" || !herramientaLista() || vivo(i.hijo)) return;
+  i.detenido = false;
   // Uno que se quedó de antes (un CRM cerrado de golpe) se para: el puerto tiene que ser de este.
   await pedirPuente("/parar", "POST", 1_000).catch(() => null);
   const script = path.join(/*turbopackIgnore: true*/ process.cwd(), "scripts", "modo-prueba", "puente.mjs");
@@ -240,7 +252,17 @@ export async function arrancarPuente(reintento = false): Promise<void> {
     // Si sale nada más arrancar (el puerto aún era del de antes), se prueba una vez más.
     if (codigo !== 0 && !reintento && Date.now() - inicio < ARRANQUE_CORTO_MS) {
       setTimeout(() => void arrancarPuente(true).catch(() => undefined), REINTENTO_ARRANQUE_MS).unref?.();
+      return;
     }
+    // Se ha caído solo (nadie lo ha parado): se vuelve a arrancar, para que el asistente no se quede
+    // sin WhatsApp hasta que alguien abra la pantalla del QR.
+    if (i.detenido) return;
+    if (Date.now() - inicio > ESTABLE_MS) i.caidas = 0;
+    const espera = Math.min(REARRANQUE_MAX_MS, REARRANQUE_MIN_MS * 2 ** i.caidas);
+    i.caidas += 1;
+    setTimeout(() => {
+      if (!interno().detenido) void arrancarPuente(true).catch(() => undefined);
+    }, espera).unref?.();
   });
   if (!i.alSalir) {
     i.alSalir = true;
@@ -291,6 +313,8 @@ export function ultimoEstadoPuente(): EstadoPuente {
 /** Para el puente sin cerrar la sesión (al pasar a la vía oficial se desvincula antes). */
 export async function pararPuente(): Promise<void> {
   const i = interno();
+  i.detenido = true;
+  i.caidas = 0;
   const hijo = i.hijo;
   await pedirPuente("/parar", "POST", 1_500).catch(() => null);
   if (vivo(hijo)) {

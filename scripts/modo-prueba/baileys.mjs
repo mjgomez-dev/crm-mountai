@@ -47,6 +47,23 @@ export async function crearConexionBaileys(eventos, o) {
   const pasados = new Map();
   let sock = null;
   let parando = false;
+  let fallosSeguidos = 0;
+
+  /**
+   * Otro intento de conexión. Si falla (sin internet, WhatsApp caído), se sigue probando cada vez un
+   * poco más espaciado, hasta un minuto: nunca se queda parado en «error».
+   */
+  function reconectar() {
+    const espera = Math.min(60_000, REINTENTO_MS * 2 ** fallosSeguidos);
+    fallosSeguidos += 1;
+    setTimeout(() => {
+      if (parando) return;
+      void conectar().catch((error) => {
+        eventos.alCambiar({ fase: "error", error: String(error?.message ?? error) });
+        reconectar();
+      });
+    }, espera);
+  }
   /** La última versión que ha dado web.whatsapp.com: si un reintento no llega, se sigue con ella. */
   let versionWeb = null;
 
@@ -104,6 +121,7 @@ export async function crearConexionBaileys(eventos, o) {
     sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
       if (qr) eventos.alCambiar({ fase: "qr", qr, numero: null, error: null });
       if (connection === "open") {
+        fallosSeguidos = 0;
         eventos.alCambiar({ fase: "conectado", qr: null, numero: miNumero(), error: null });
         o.log("WhatsApp vinculado en modo prueba");
         // Por si la versión de Baileys no lo hace sola con markOnlineOnConnect.
@@ -118,7 +136,7 @@ export async function crearConexionBaileys(eventos, o) {
           rmSync(o.sesion, { recursive: true, force: true });
         }
         eventos.alCambiar({ fase: "conectando", qr: null, numero: null, error: null });
-        setTimeout(() => void conectar().catch((error) => eventos.alCambiar({ fase: "error", error: String(error?.message ?? error) })), REINTENTO_MS);
+        reconectar();
       }
     });
 
