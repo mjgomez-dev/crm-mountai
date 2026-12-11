@@ -5,13 +5,17 @@
 // Solo pasa al CRM lo que escriben otros a este móvil desde un número de la lista (lo decide
 // nucleo.mjs). Lo que escribes tú desde el móvil vinculado solo cuenta en tu chat contigo mismo.
 
-import { rmSync, readFileSync } from "node:fs";
+import { rmSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { jidDe, jidIgnorado, telefonoDeJid } from "./traducir.mjs";
 
 const REINTENTO_MS = 1_500;
+/** Hasta cuánto atrás se retoman los mensajes que llegaron con el puente parado. */
+const PENDIENTES_MAX_S = 24 * 60 * 60;
+/** Lo que se espera a que WhatsApp termine de entregar lo del corte antes de pasarlo. */
+const ESPERA_ATRASADOS_MS = 3_000;
 
 /** La entrada ESM de un paquete instalado en la carpeta de la herramienta. */
 function entradaDe(raiz) {
@@ -41,7 +45,34 @@ export async function crearConexionBaileys(eventos, o) {
   const makeWASocket = baileys.default?.default ?? baileys.default ?? baileys.makeWASocket;
   const { DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, fetchLatestWaWebVersion, isLidUser, jidNormalizedUser, useMultiFileAuthState } = baileys;
 
-  const inicio = Math.floor(Date.now() / 1000) - 5;
+  // Lo que llegó mientras el puente estaba parado (un reinicio, una actualización, una caída) también
+  // se pasa al CRM: WhatsApp lo entrega al volver a conectar. Desde la última vez que estuvo
+  // conectado, como mucho un día atrás. La primera vez (sesión nueva) no se lee nada de antes.
+  const ahoraS = () => Math.floor(Date.now() / 1000);
+  const arranque = ahoraS();
+  const archivoVisto = path.join(o.sesion, "ultimo-visto.txt");
+  const visto = (() => {
+    try {
+      const n = Number(readFileSync(archivoVisto, "utf8"));
+      return Number.isFinite(n) && n > 0 && n <= arranque ? n : null;
+    } catch {
+      return null;
+    }
+  })();
+  const inicio = visto ? Math.max(visto - 60, arranque - PENDIENTES_MAX_S) : arranque - 5;
+  let conectado = false;
+  const apuntarVisto = () => {
+    if (!conectado) return;
+    try {
+      writeFileSync(archivoVisto, String(ahoraS()));
+    } catch {
+      // Sin la marca, el próximo arranque solo pierde lo de este rato.
+    }
+  };
+  setInterval(apuntarVisto, 30_000).unref?.();
+  /** Los mensajes del corte se juntan un momento: si Xiomara ya contestó desde el móvil, no se pasan. */
+  const atrasados = [];
+  let temporizadorAtrasados = null;
   const enviadosPorMi = new Set();
   /** Solo los mensajes que han pasado al CRM: para el «leído», el «escribiendo…» y las notas de voz. */
   const pasados = new Map();
@@ -122,12 +153,15 @@ export async function crearConexionBaileys(eventos, o) {
       if (qr) eventos.alCambiar({ fase: "qr", qr, numero: null, error: null });
       if (connection === "open") {
         fallosSeguidos = 0;
+        conectado = true;
+        apuntarVisto();
         eventos.alCambiar({ fase: "conectado", qr: null, numero: miNumero(), error: null });
         o.log("WhatsApp vinculado en modo prueba");
         // Por si la versión de Baileys no lo hace sola con markOnlineOnConnect.
         void sock.sendPresenceUpdate("available").catch(() => undefined);
       }
       if (connection === "close") {
+        conectado = false;
         const codigo = lastDisconnect?.error?.output?.statusCode;
         if (parando) return;
         if (codigo === DisconnectReason.loggedOut) {
@@ -142,23 +176,53 @@ export async function crearConexionBaileys(eventos, o) {
 
     sock.ev.on("messages.upsert", async ({ messages }) => {
       for (const m of messages ?? []) {
-        try {
-          const jid = m.key?.remoteJid;
-          if (!m.message || jidIgnorado(jid)) continue;
-          if (Number(m.messageTimestamp) < inicio) continue;
-          if (enviadosPorMi.has(m.key.id)) continue;
-          // Lo que escribes tú solo cuenta en tu chat contigo mismo: el resto son tus chats normales.
-          if (m.key.fromMe && !esMiChat(jid)) continue;
-          const telefono = await telefonoDe(m.key);
-          if (m.message.audioMessage) pasados.set(m.key.id, m);
-          const pasa = await eventos.alMensaje(m, telefono, m.pushName || "Cliente");
-          if (pasa) pasados.set(m.key.id, m);
-          else pasados.delete(m.key.id);
-        } catch (error) {
-          o.log(`No se ha podido leer un mensaje del modo prueba: ${error?.message ?? error}`);
+        const jid = m.key?.remoteJid;
+        if (!m.message || jidIgnorado(jid)) continue;
+        const ts = Number(m.messageTimestamp);
+        if (ts < inicio) continue;
+        if (ts < arranque - 5) {
+          atrasados.push(m);
+          clearTimeout(temporizadorAtrasados);
+          temporizadorAtrasados = setTimeout(() => void soltarAtrasados(), ESPERA_ATRASADOS_MS);
+          continue;
         }
+        await pasar(m);
       }
     });
+  }
+
+  async function pasar(m) {
+    try {
+      const jid = m.key.remoteJid;
+      if (enviadosPorMi.has(m.key.id)) return false;
+      // Lo que escribes tú solo cuenta en tu chat contigo mismo: el resto son tus chats normales.
+      if (m.key.fromMe && !esMiChat(jid)) return false;
+      const telefono = await telefonoDe(m.key);
+      if (m.message.audioMessage) pasados.set(m.key.id, m);
+      const pasa = await eventos.alMensaje(m, telefono, m.pushName || "Cliente");
+      if (pasa) pasados.set(m.key.id, m);
+      else pasados.delete(m.key.id);
+      return Boolean(pasa);
+    } catch (error) {
+      o.log(`No se ha podido leer un mensaje del modo prueba: ${error?.message ?? error}`);
+      return false;
+    }
+  }
+
+  /** Los del corte, en orden; los de un chat que ya se contestó después (desde el móvil o antes de caer) no. */
+  async function soltarAtrasados() {
+    const lista = atrasados.splice(0).sort((a, b) => Number(a.messageTimestamp) - Number(b.messageTimestamp));
+    const ultimaMia = new Map();
+    for (const m of lista) if (m.key.fromMe) ultimaMia.set(jidNormalizedUser(m.key.remoteJid), Number(m.messageTimestamp));
+    let retomados = 0;
+    for (const m of lista) {
+      if (!m.key.fromMe) {
+        const mia = ultimaMia.get(jidNormalizedUser(m.key.remoteJid));
+        if (mia !== undefined && mia >= Number(m.messageTimestamp)) continue;
+      }
+      if ((await pasar(m)) && !m.key.fromMe) retomados += 1;
+    }
+    if (retomados > 0) o.log(`Retomados ${retomados} mensaje(s) que llegaron mientras estaba desconectado`);
   }
 
   await conectar();

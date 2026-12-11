@@ -12,6 +12,9 @@ vi.mock("./bd", () => ({
   },
 }));
 
+const modo = vi.hoisted(() => ({ actual: "oficial" as "oficial" | "prueba" }));
+vi.mock("./modo-prueba", () => ({ modoWhatsApp: () => modo.actual }));
+
 /** Hace que apuntar ese mensaje en la base de datos tarde hasta que se llame a la función. */
 function retener(wamid: string): () => void {
   let soltar = () => {};
@@ -63,6 +66,16 @@ describe("agrupar mensajes", () => {
     expect(await buzon.recibir(mensaje("w1"), procesar)).toBe(true);
     expect(await buzon.recibir(mensaje("w1"), procesar)).toBe(false);
     expect(await buzon.recibir({ ...mensaje("w2"), ts: Date.now() - 600_000 }, procesar)).toBe(false);
+  });
+
+  it("por QR, lo que llegó durante un corte se contesta hasta un día después", async () => {
+    modo.actual = "prueba";
+    try {
+      expect(await buzon.recibir({ ...mensaje("q1"), ts: Date.now() - 3 * 60 * 60_000 }, procesar)).toBe(true);
+      expect(await buzon.recibir({ ...mensaje("q2", "34600000000"), ts: Date.now() - 25 * 60 * 60_000 }, procesar)).toBe(false);
+    } finally {
+      modo.actual = "oficial";
+    }
   });
 });
 

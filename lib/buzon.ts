@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { registrarMensaje } from "./bd";
 import { logError } from "./log";
+import { modoWhatsApp } from "./modo-prueba";
 import type { Entrante, Lote } from "./tipos";
 
 // Junta los mensajes seguidos de un número y cancela lo que se estaba contestando si entra otro.
@@ -9,6 +10,11 @@ import type { Entrante, Lote } from "./tipos";
 
 const SILENCIO_MS = 1_500;
 const MENSAJE_VIEJO_MS = 120_000;
+/**
+ * Por QR, lo que llegó con el puente parado (un reinicio, una caída) se entrega al volver: se contesta
+ * hasta un día después. Con la vía oficial, un mensaje viejo es un reintento de Meta y no se contesta.
+ */
+const MENSAJE_VIEJO_QR_MS = 24 * 60 * 60_000;
 
 export interface Ejecucion {
   controlador: AbortController;
@@ -45,7 +51,8 @@ class Buzon {
   private async admitir(mensaje: Entrante, procesar: Procesador, generacion: number): Promise<boolean> {
     if (!(await registrarMensaje(mensaje.wamid))) return false;
     if (generacion !== this.generacion) return false;
-    if (Date.now() - mensaje.ts > MENSAJE_VIEJO_MS) return false;
+    const maximo = modoWhatsApp() === "prueba" ? MENSAJE_VIEJO_QR_MS : MENSAJE_VIEJO_MS;
+    if (Date.now() - mensaje.ts > maximo) return false;
 
     const { telefono } = mensaje;
     const hilo = this.hilos.get(telefono) ?? { acumulado: [] };
