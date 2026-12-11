@@ -106,12 +106,13 @@ export async function register() {
       }
     }
     if (process.env.BD_LOCAL) return; // pruebas: nada
-    // Modo prueba (WhatsApp por QR, solo en local): si está elegido y preparado, su puente vuelve a
-    // arrancar con el CRM. Nunca impide que el servidor arranque.
-    if (!dominio) {
+    // Modo prueba (WhatsApp por QR: en local, o en un servidor con PERMITIR_QR_EN_SERVIDOR=1): si está
+    // elegido y preparado, su puente vuelve a arrancar con el CRM, también tras cada actualización.
+    // Nunca impide que el servidor arranque.
+    {
       try {
         const [modoPrueba, puente] = await Promise.all([import("./lib/modo-prueba"), import("./lib/modo-prueba-puente")]);
-        if (modoPrueba.modoWhatsApp() === "prueba" && puente.herramientaLista()) void puente.arrancarPuente().catch(() => undefined);
+        if (modoPrueba.qrPermitido() && modoPrueba.modoWhatsApp() === "prueba" && puente.herramientaLista()) void puente.arrancarPuente().catch(() => undefined);
       } catch (error) {
         avisoRojo(`No se ha podido arrancar el modo prueba: ${error instanceof Error ? error.name : "error"}`);
       }
