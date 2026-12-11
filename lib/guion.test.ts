@@ -475,6 +475,12 @@ describe("Información que puedes dar tal cual", () => {
 });
 
 describe("revisarRespuesta", () => {
+  it("los números de un enlace no son porcentajes ni precios", () => {
+    expect(revisar("Mirá este local: https://propiedadesxiomara.com.ar/Propiedades/NaN0%9f%8f%a2-local-comercial-en-alquiler/")).toBeNull();
+    expect(revisar("Está en https://ejemplo.test/casa-en-venta-2124/ y sale 85.000 €.")).not.toBeNull();
+    expect(revisar("Te hago un 10 % de descuento: https://ejemplo.test/casa/")).not.toBeNull();
+  });
+
   it("el recordatorio va antes que AVISA_PERSONA, haya reservado o pasado a una persona", () => {
     const mensaje = "Has prometido un aviso para más adelante y nadie lo va a enviar. No prometas recordatorios ni mensajes: si necesita cambiar algo, que escriba por aquí.";
     expect(revisar("Te escribimos el día antes para confirmar.")).toBe(mensaje);
