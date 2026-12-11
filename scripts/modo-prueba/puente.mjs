@@ -16,6 +16,19 @@ import { arrancarNucleo } from "./nucleo.mjs";
 
 const VIGILAR_MS = 2_000;
 const e = process.env;
+
+// libsignal (dentro de Baileys) escribe en la consola cada sesión de cifrado entera, con sus claves
+// privadas, y en un servidor eso acaba en el registro del sistema. Esas líneas no salen nunca.
+const RUIDO_SIGNAL =
+  /^(Closing session|Opening session|Removing old closed session|Closing open session|Session already (closed|open)|Decrypted message with closed session|Failed to decrypt message|Session error|V1 session storage migration)/;
+for (const metodo of ["log", "info", "warn", "error", "debug"]) {
+  const original = console[metodo].bind(console);
+  console[metodo] = (...args) => {
+    if (typeof args[0] === "string" && RUIDO_SIGNAL.test(args[0])) return;
+    original(...args);
+  };
+}
+
 const log = (texto) => {
   const hora = new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date());
   console.log(`\x1b[33m${hora}  [modo prueba] ${texto}\x1b[0m`);
