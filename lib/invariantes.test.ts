@@ -608,7 +608,7 @@ describe("I21: en modo servidor solo pasa sin sesión la superficie pública", (
     const sinSesion = (metodo: string, ruta: string, consulta = "") => decidirAcceso(peticionServidor(metodo, ruta, consulta), servidor(false));
     expect(sinSesion("GET", "/api/estado", "?solo=firma")).toEqual({ tipo: "pasa" });
     expect(sinSesion("GET", "/api/estado")).toEqual(RESPUESTA_SIN_SESION);
-    for (const recurso of ["/_next/static/chunks/x.js", "/fotos/formulario.webp", "/icono.svg", "/favicon.ico"]) {
+    for (const recurso of ["/_next/static/chunks/x.js", "/fotos/formulario.webp", "/icono.svg", "/favicon.ico", "/tema.js"]) {
       expect(sinSesion("GET", recurso), recurso).toEqual({ tipo: "pasa" });
     }
     expect(sinSesion("GET", "/cualquier-cosa")).toEqual({ tipo: "redirige", a: "/entrar?volver=%2Fcualquier-cosa" });
@@ -631,6 +631,7 @@ describe("I21: la lista pública es exactamente la acordada", () => {
       "GET /fotos/*",
       "GET /icono.svg",
       "GET /favicon.ico",
+      "GET /tema.js",
       "GET /api/logo",
       "POST /lead",
       "* /webhook",

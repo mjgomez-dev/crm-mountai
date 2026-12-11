@@ -317,6 +317,7 @@ describe("la lista pública es exactamente la de I21", () => {
       "GET /fotos/*",
       "GET /icono.svg",
       "GET /favicon.ico",
+      "GET /tema.js",
       "GET /api/logo",
       "POST /lead",
       "* /webhook",

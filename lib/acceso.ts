@@ -78,6 +78,7 @@ export const RUTAS_PUBLICAS_SERVIDOR: readonly string[] = [
   "GET /fotos/*",
   "GET /icono.svg",
   "GET /favicon.ico",
+  "GET /tema.js",
   "GET /api/logo",
   "POST /lead",
   "* /webhook",

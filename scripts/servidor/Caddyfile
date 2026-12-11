@@ -1,5 +1,19 @@
 # crm-whatsapp: lo escribe instalar.sh --servidor. Caddy pide y renueva solo el certificado HTTPS.
 __DOMINIO__ {
+	# Comprime las respuestas (la lista de clientes pasa de ~80 KB a ~10 KB), pero no los avisos en
+	# directo (text/event-stream): esos tienen que salir al momento.
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type application/json*
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type text/javascript*
+			header Content-Type application/javascript*
+			header Content-Type text/x-component*
+		}
+	}
 	reverse_proxy 127.0.0.1:3000
 }
 
