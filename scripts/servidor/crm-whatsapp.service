@@ -13,6 +13,9 @@ Environment=NEXT_TELEMETRY_DISABLED=1
 ExecStart=__CARPETA__/.herramientas/node/bin/node __CARPETA__/node_modules/next/dist/bin/next start -p 3000 -H 127.0.0.1
 Restart=always
 RestartSec=3
+# Next.js espera a que se cierren las conexiones abiertas (los avisos en directo del panel no se cierran
+# nunca): sin tope, cada reinicio dejaba el CRM sin contestar 90 s.
+TimeoutStopSec=10
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full

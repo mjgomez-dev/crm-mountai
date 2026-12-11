@@ -68,6 +68,7 @@ try {
     leerConfig,
     log,
     alParar: () => void salir(0),
+    archivoPendientes: `${e.DIR_SESION_MODO_PRUEBA}/pendientes.json`,
     crearConexion: (eventos) =>
       e.MODO_PRUEBA_FALSO === "1"
         ? crearConexionFalsa(eventos)

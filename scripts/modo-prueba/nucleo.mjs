@@ -6,6 +6,7 @@
 // Quien no está en la lista de números permitidos no existe: ni se lee, ni se marca como leído, ni
 // llega al CRM, ni se le escribe. El móvil vinculado puede ser una cuenta con otros chats.
 
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import {
   NO_DISPONIBLE,
@@ -25,6 +26,9 @@ import {
 const MAXIMO_CUERPO = 1_000_000;
 const TIEMPO_WEBHOOK_MS = 10_000;
 const REINTENTO_WEBHOOK_MS = 2_000;
+/** Lo que no se pudo pasar al CRM (estaba reiniciándose) se vuelve a probar cada tanto, hasta un día. */
+const REINTENTO_PENDIENTES_MS = 5_000;
+const PENDIENTE_MAXIMO_MS = 24 * 60 * 60_000;
 
 /**
  * @typedef {{ fase: "conectando" | "qr" | "conectado" | "parado" | "error", qr: string | null, numero: string | null, error: string | null }} EstadoPuente
@@ -55,6 +59,7 @@ const REINTENTO_WEBHOOK_MS = 2_000;
  *   crearConexion: (eventos: Eventos) => Promise<Conexion>,
  *   log: (texto: string) => void,
  *   alParar?: () => void,
+ *   archivoPendientes?: string,
  * }} o
  */
 export async function arrancarNucleo(o) {
@@ -63,26 +68,82 @@ export async function arrancarNucleo(o) {
   const secreto = () => o.leerConfig()?.secreto ?? "";
   const permitidos = () => o.leerConfig()?.permitidos ?? [];
 
+  const enviarAlCrm = (cuerpo) =>
+    fetch(o.urlWebhook, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Hub-Signature-256": firma(cuerpo, secreto()) },
+      body: cuerpo,
+      signal: AbortSignal.timeout(TIEMPO_WEBHOOK_MS),
+    });
+
+  // Los mensajes que el CRM no pudo recibir (se estaba reiniciando o actualizando): se guardan en la
+  // carpeta de la sesión, para que tampoco se pierdan si el puente se reinicia, y se reintentan.
+  // WhatsApp ya los dio por entregados: si se tiraran, no volverían a llegar.
+  /** @type {{ cuerpo: string, desde: number }[]} */
+  let pendientes = [];
+  try {
+    if (o.archivoPendientes) pendientes = JSON.parse(readFileSync(o.archivoPendientes, "utf8")).filter((p) => typeof p?.cuerpo === "string");
+  } catch {
+    pendientes = [];
+  }
+  const guardarPendientes = () => {
+    if (!o.archivoPendientes) return;
+    try {
+      writeFileSync(`${o.archivoPendientes}.tmp`, JSON.stringify(pendientes), { mode: 0o600 });
+      renameSync(`${o.archivoPendientes}.tmp`, o.archivoPendientes);
+    } catch {
+      // Sin disco, siguen en memoria mientras el puente esté en marcha.
+    }
+  };
+  let reintentando = null;
+  const programarPendientes = () => {
+    if (reintentando || pendientes.length === 0) return;
+    reintentando = setTimeout(() => {
+      reintentando = null;
+      void soltarPendientes();
+    }, REINTENTO_PENDIENTES_MS);
+    reintentando.unref?.();
+  };
+  async function soltarPendientes() {
+    let entregados = 0;
+    while (pendientes.length > 0) {
+      const [primero] = pendientes;
+      if (Date.now() - primero.desde > PENDIENTE_MAXIMO_MS) {
+        pendientes.shift();
+        o.log("Descartado un mensaje que el CRM no pudo recibir en todo un día");
+        continue;
+      }
+      const r = await enviarAlCrm(primero.cuerpo).catch(() => null);
+      if (!r || r.status >= 500) break; // sigue sin contestar: se prueba otra vez luego
+      if (!r.ok) o.log(`El CRM ha respondido ${r.status} a un mensaje del modo prueba`);
+      pendientes.shift();
+      entregados += 1;
+    }
+    guardarPendientes();
+    if (entregados > 0) o.log(`Entregados al CRM ${entregados} mensaje(s) que esperaban a que volviera`);
+    programarPendientes();
+  }
+
   async function pasarAlWebhook(telefono, nombre, mensaje) {
     const cuerpo = JSON.stringify(cuerpoWebhook(telefono, nombre, mensaje));
-    const enviar = () =>
-      fetch(o.urlWebhook, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Hub-Signature-256": firma(cuerpo, secreto()) },
-        body: cuerpo,
-        signal: AbortSignal.timeout(TIEMPO_WEBHOOK_MS),
-      });
-    try {
-      const r = await enviar().catch(async () => {
-        // El CRM puede estar arrancando: un segundo intento antes de darlo por perdido.
+    // Con otros esperando, este va detrás: así se contestan en orden.
+    if (pendientes.length === 0) {
+      const r = await enviarAlCrm(cuerpo).catch(async () => {
+        // El CRM puede estar arrancando: un segundo intento antes de dejarlo esperando.
         await new Promise((resolver) => setTimeout(resolver, REINTENTO_WEBHOOK_MS));
-        return enviar();
+        return enviarAlCrm(cuerpo).catch(() => null);
       });
-      if (!r.ok) o.log(`El CRM ha respondido ${r.status} a un mensaje del modo prueba`);
-    } catch {
-      o.log("El CRM no contesta: se ha perdido un mensaje del modo prueba. Escríbelo otra vez en un momento.");
+      if (r && r.status < 500) {
+        if (!r.ok) o.log(`El CRM ha respondido ${r.status} a un mensaje del modo prueba`);
+        return;
+      }
     }
+    pendientes.push({ cuerpo, desde: Date.now() });
+    guardarPendientes();
+    o.log("El CRM no contesta ahora mismo: el mensaje queda guardado y se le pasa en cuanto vuelva");
+    programarPendientes();
   }
+  programarPendientes();
 
   /** @type {Eventos} */
   const eventos = {
