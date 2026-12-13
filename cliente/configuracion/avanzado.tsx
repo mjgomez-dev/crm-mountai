@@ -70,10 +70,10 @@ export function Avanzado(p: PropsBloque & { alGuardarInstrucciones: (texto: stri
         </Seccion>
         <Modelo {...p} />
         <div className="py-4">
-          <CampoClave nombre="GROQ_API_KEY" etiqueta="Notas de voz · Groq" ayuda="Gratis en console.groq.com → API Keys (empieza por gsk_)." />
+          <CampoClave exacta nombre="GROQ_API_KEY" etiqueta="Notas de voz · Groq" ayuda="Gratis en console.groq.com → API Keys (empieza por gsk_)." />
         </div>
         <div className="py-4">
-          <CampoClave nombre="GEMINI_API_KEY" etiqueta="Notas de voz · Gemini" />
+          <CampoClave exacta nombre="GEMINI_API_KEY" etiqueta="Notas de voz · Gemini" />
         </div>
         <div className="py-4">
           <CampoClave nombre="INSTAGRAM_TOKEN" etiqueta="Instagram (las propiedades salen de tus publicaciones)" />

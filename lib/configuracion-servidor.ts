@@ -6,6 +6,7 @@
 // espera una sola lectura para todos; con más de 5 s se devuelve lo que hay y se refresca por detrás.
 // Cada escritura de aquí deja su resultado en la caché, y una lectura que empezó antes se descarta.
 
+import { fuenteDePropiedades } from "./instagram";
 import type { RespuestaConfiguracion } from "./api-tipos";
 import {
   borrarEjemplos,
@@ -372,6 +373,27 @@ function sacarAvisos(): string[] {
   return c.avisos.splice(0, c.avisos.length);
 }
 
+/**
+ * «Sin catálogo» solo mira la tabla de las instrucciones: si las propiedades salen de Instagram o de
+ * la web del negocio, se dice eso, que es lo que usa de verdad el asistente.
+ */
+function conFuenteDePropiedades(r: RevisionPrompt): RevisionPrompt {
+  if (r.catalogo.activo) return r;
+  const fuente = fuenteDePropiedades();
+  if (!fuente) return r;
+  let linea = "Propiedades: las lee de tus publicaciones de Instagram";
+  if (fuente.tipo === "web") {
+    let sitio = fuente.url;
+    try {
+      sitio = new URL(fuente.url).hostname.replace(/^www\./, "");
+    } catch {
+      // se queda la dirección tal cual
+    }
+    linea = `Propiedades: las lee de tu web (${sitio}) y se actualizan solas`;
+  }
+  return { ...r, info: r.info.map((i) => (i === "Sin catálogo" ? linea : i)) };
+}
+
 export async function datosConfiguracion(): Promise<RespuestaConfiguracion> {
   const bd = await leerBdYCache();
   const { perfil, guardada, config: activa } = await activaConGuardada();
@@ -411,7 +433,7 @@ export async function datosConfiguracion(): Promise<RespuestaConfiguracion> {
     prompt: {
       texto,
       hash: perfil.hash,
-      revision: revisar(texto, perfil.id, activa),
+      revision: conFuenteDePropiedades(revisar(texto, perfil.id, activa)),
       sistema,
       versionNueva,
       informacion: seccionDe(texto, SECCION_INFORMACION),

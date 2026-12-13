@@ -49,8 +49,8 @@ export function fraseDeError(e: { titulo: string; solucion: string }): string {
 }
 
 /** La clave guardada que cuenta para este campo. Una clave de voz vale por cualquiera de las tres. */
-function guardadaDe(claves: EstadoClave[], nombre: NombreClave): EstadoClave | null {
-  const nombres = VOZ.includes(nombre) ? [nombre, ...VOZ.filter((n) => n !== nombre)] : [nombre];
+function guardadaDe(claves: EstadoClave[], nombre: NombreClave, exacta = false): EstadoClave | null {
+  const nombres = VOZ.includes(nombre) && !exacta ? [nombre, ...VOZ.filter((n) => n !== nombre)] : [nombre];
   for (const n of nombres) {
     const c = claves.find((x) => x.nombre === n && x.guardada);
     if (c) return c;
@@ -73,7 +73,11 @@ export function ClaveGuardada(p: { terminaEn: string; cambiar: () => void; etiqu
   );
 }
 
-export function CampoClave(p: { nombre: NombreClave; etiqueta: string; ayuda?: string; alGuardar?: (terminaEn: string) => void }): JSX.Element {
+/**
+ * `exacta`: solo la clave de ese nombre. Sin ella, un campo de notas de voz enseña cualquier clave de
+ * voz guardada (en la puesta en marcha hay un solo campo para todas).
+ */
+export function CampoClave(p: { nombre: NombreClave; etiqueta: string; ayuda?: string; exacta?: boolean; alGuardar?: (terminaEn: string) => void }): JSX.Element {
   const { nombre, alGuardar } = p;
   const id = useId();
   const idAyuda = `${id}-ayuda`;
@@ -94,13 +98,13 @@ export function CampoClave(p: { nombre: NombreClave; etiqueta: string; ayuda?: s
     montado.current = true;
     void leerClaves().then((claves) => {
       if (!montado.current) return;
-      setGuardada(guardadaDe(claves, nombre)?.terminaEn ?? null);
+      setGuardada(guardadaDe(claves, nombre, p.exacta)?.terminaEn ?? null);
       setLeida(true);
     });
     return () => {
       montado.current = false;
     };
-  }, [nombre]);
+  }, [nombre, p.exacta]);
 
   const guardar = async () => {
     const limpio = valor.trim();
