@@ -181,10 +181,16 @@ function Instrucciones({ datos, recargar, alGuardarInstrucciones }: PropsBloque 
     plantilla: activa.plantilla,
   };
 
-  // Comprobaciones en vivo, 300 ms después de dejar de escribir.
-  const [revision, setRevision] = useState<RevisionPrompt>(() => revisarInstrucciones(completo, contexto));
+  // Comprobaciones en vivo, 300 ms después de dejar de escribir. De dónde salen las propiedades (la web,
+  // Instagram) solo lo sabe el servidor: su línea sustituye a «Sin catálogo».
+  const lineaPropiedades = datos.prompt.revision.info.find((i) => i.startsWith("Propiedades:"));
+  const revisarEnVivo = (): RevisionPrompt => {
+    const r = revisarInstrucciones(completo, contexto);
+    return lineaPropiedades ? { ...r, info: r.info.map((i) => (i === "Sin catálogo" ? lineaPropiedades : i)) } : r;
+  };
+  const [revision, setRevision] = useState<RevisionPrompt>(revisarEnVivo);
   useEffect(() => {
-    const t = setTimeout(() => setRevision(revisarInstrucciones(completo, contexto)), 300);
+    const t = setTimeout(() => setRevision(revisarEnVivo()), 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [completo, activa.perfil.id, activa.agente, activa.vocabulario]);
